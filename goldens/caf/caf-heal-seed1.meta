@@ -7,7 +7,7 @@ witnesses: hole center re-synthesized red (r>0.9, b<0.1 at 45,30); outside untou
 evidence: undo/redo byte-identity + journal-replay identity re-proven at production (state hash ContentHash(64f7632a495e15e8eb463553691e07f0b75682c44d7bf0dd42447601a8169c3a))
 observation: seed-0 and seed-1 exports coincide
 package: caf-heal-seed1.appname (265784 bytes)
-package.sha256: 0fe2b1a5f5aeaf55c1dcb9eca9454330fa309ca49d45ed017563378df66de1bc
+package.sha256: 68488874c2bae82adacce3a52bdef8de078f80625be725d9fd69e1e10e5bbfe8
 export: caf-heal-seed1.png (279 bytes)
 export.sha256: 703e4b22fe19b53e6461393d78197a0288c1e8ea0b5cbaf008f16e064ce5531b
 deferrals (recorded): output new_layer/duplicate_layer goldens wait on the core layer-creation door (recorded escalation); sampleArea custom waits on the channel arena; target.maskId source waits on its contract reading

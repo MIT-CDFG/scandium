@@ -200,6 +200,13 @@ impl FreeTypeRasterizer {
         let Some(outline) = slot.outline() else {
             return Vec::new();
         };
+        // An empty outline (a space-like glyph) has nothing to draw, and
+        // freetype-rs 0.38's ContourIterator computes `contours.offset(-1)`
+        // on a null `contours` when n_contours == 0, on construction: UB
+        // (debug builds abort, release keeps it silently). Never iterate it.
+        if slot.raw().outline.n_contours <= 0 {
+            return Vec::new();
+        }
         // FT_Pos is i64; 26.6 glyph coordinates are far inside f64's
         // exact-integer range, so the cast is lossless here.
         #[allow(clippy::cast_precision_loss)]

@@ -6,7 +6,7 @@ inputs: blemish fixture (as caf-heal-rect); content_aware_fill output=current_la
 witnesses: hole center re-synthesized red
 evidence: undo/redo byte-identity + journal-replay identity re-proven at production (state hash ContentHash(64f7632a495e15e8eb463553691e07f0b75682c44d7bf0dd42447601a8169c3a))
 package: caf-params-rect-draft.appname (265854 bytes)
-package.sha256: 6219fd04ede79f868684ab5dceade1bf5ffc5347a15fb87edfbf1a3b036113cc
+package.sha256: a4db75a32fa76dbaa80bc5736abd6b5efaa6ee8097a1bcbe2d879ea53b0efaf2
 export: caf-params-rect-draft.png (279 bytes)
 export.sha256: 703e4b22fe19b53e6461393d78197a0288c1e8ea0b5cbaf008f16e064ce5531b
 deferrals (recorded): output new_layer/duplicate_layer goldens wait on the core layer-creation door (recorded escalation); sampleArea custom waits on the channel arena; target.maskId source waits on its contract reading

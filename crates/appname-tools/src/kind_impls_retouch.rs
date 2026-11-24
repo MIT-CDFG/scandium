@@ -119,7 +119,56 @@ fn stroke_commons(cx: &KindContext<'_>, transparency_clamps: bool) -> Result<Com
     })
 }
 
-fn io_of<'a>(cx: &'a KindContext<'_>, c: &'a Commons, backdrop: &'a Buffer) -> RetouchIo<'a> {
+/// P-12 (A): the retouch engines compute in LINEAR premultiplied light.
+/// This view decodes a surface through §6.4's one boundary
+/// (`png_io::linearize_storage`) — a layer buffer per pixel, a sampling
+/// composite through its linear read — and [`install_commit`] encodes the
+/// result back, keeping every pixel the stroke didn't change byte for byte.
+pub(crate) enum LinearView<'a> {
+    Buf(&'a Buffer),
+    Comp(&'a CompositeBackdrop<'a>),
+}
+
+impl crate::brush::present::Backdrop for LinearView<'_> {
+    fn read_pixel(&self, p: appname_core::IVec2) -> [f32; 4] {
+        match self {
+            LinearView::Buf(b) => appname_core::io::png_io::linearize_storage(
+                b.read_pixel_f32(p),
+                b.kind(),
+                b.premultiplied(),
+            ),
+            LinearView::Comp(c) => c.0.read_pixel_linear(p),
+        }
+    }
+
+    fn read_tile_dense(&self, coord: appname_core::TileCoord, out: &mut [[f32; 4]]) {
+        match self {
+            LinearView::Buf(b) => {
+                crate::brush::present::Backdrop::read_tile_dense(*b, coord, out);
+                let (k, pm) = (b.kind(), b.premultiplied());
+                for v in out.iter_mut() {
+                    *v = appname_core::io::png_io::linearize_storage(*v, k, pm);
+                }
+            }
+            LinearView::Comp(_) => {
+                let rect = coord.pixel_rect();
+                let mut i = 0;
+                for y in rect.min.y..rect.max.y {
+                    for x in rect.min.x..rect.max.x {
+                        out[i] = self.read_pixel(appname_core::IVec2::new(x, y));
+                        i += 1;
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn io_of<'a>(
+    cx: &'a KindContext<'_>,
+    c: &'a Commons,
+    backdrop: &'a LinearView<'a>,
+) -> RetouchIo<'a> {
     RetouchIo {
         samples: &c.samples,
         preset: &c.preset,
@@ -128,7 +177,7 @@ fn io_of<'a>(cx: &'a KindContext<'_>, c: &'a Commons, backdrop: &'a Buffer) -> R
         flow: c.flow,
         seed: c.seed,
         backdrop,
-        premultiplied: backdrop.premultiplied(),
+        premultiplied: true, // the LinearView's working form
         clip: canvas_clip(cx),
         selection: Some(cx.document().selection()),
         clamp_to_backdrop_alpha: c.clamp,
@@ -144,8 +193,37 @@ fn install_commit(
     commit: RetouchCommit,
     can_erase: bool,
 ) -> Result<KindOutcome, EngineError> {
+    // P-12 (A): the patches are LINEAR premultiplied; encode into the
+    // layer's storage form, keeping a pixel's original bytes wherever its
+    // decoded value is what the patch carries (untouched pixels round-trip
+    // exactly, never through a lossy re-encode).
     for patch in &commit.patches {
-        cx.install_tile_plane(layer, patch.coord, &patch.pixels)?;
+        let pixels: Vec<[f32; 4]> = {
+            let buf = cx
+                .document()
+                .layer(layer)
+                .and_then(|n| n.pixels())
+                .expect("resolved raster target");
+            let (k, pm) = (buf.kind(), buf.premultiplied());
+            let rect = patch.coord.pixel_rect();
+            let mut out = Vec::with_capacity(patch.pixels.len());
+            let mut i = 0;
+            for y in rect.min.y..rect.max.y {
+                for x in rect.min.x..rect.max.x {
+                    let raw = buf.read_pixel_f32(appname_core::IVec2::new(x, y));
+                    let lin = appname_core::io::png_io::linearize_storage(raw, k, pm);
+                    let v = patch.pixels[i];
+                    out.push(if v == lin {
+                        raw
+                    } else {
+                        appname_core::io::png_io::storage_from_linear(v, k, pm)
+                    });
+                    i += 1;
+                }
+            }
+            out
+        };
+        cx.install_tile_plane(layer, patch.coord, &pixels)?;
     }
     if commit.patches.is_empty() {
         return Ok(KindOutcome::default()); // §40.1 empty DeltaSet push
@@ -238,6 +316,15 @@ enum SamplingSurface<'a> {
 }
 
 impl SamplingSurface<'_> {
+    /// The surface in LINEAR premultiplied light (P-12 (A)).
+    fn linear_view(&self) -> LinearView<'_> {
+        match self {
+            SamplingSurface::Layer(b) => LinearView::Buf(b),
+            SamplingSurface::Composite(c) => LinearView::Comp(c),
+        }
+    }
+
+    #[allow(dead_code)] // the raw storage view (kept for tests / non-colour reads)
     fn backdrop(&self) -> &dyn crate::brush::present::Backdrop {
         match self {
             SamplingSurface::Layer(b) => *b,
@@ -427,10 +514,12 @@ impl KindImpl for CloneStrokeKind {
                 .layer(c.layer)
                 .and_then(|n| n.pixels())
                 .expect("resolved raster target");
-            let io = io_of(cx, &c, backdrop);
+            let view = LinearView::Buf(backdrop);
+            let io = io_of(cx, &c, &view);
+            let src_view = src.linear_view();
             let spec = CloneSpec {
-                source: src.backdrop(),
-                source_premultiplied: src.premultiplied(),
+                source: &src_view,
+                source_premultiplied: true,
                 offset,
                 rotation_deg,
                 scale,
@@ -517,7 +606,8 @@ impl KindImpl for HealStrokeKind {
                 .layer(c.layer)
                 .and_then(|n| n.pixels())
                 .expect("resolved raster target");
-            let io = io_of(cx, &c, backdrop);
+            let view = LinearView::Buf(backdrop);
+            let io = io_of(cx, &c, &view);
             if spot_fill == "proximity" {
                 render_spot_heal_stroke(&io, SpotArm::Proximity).map_err(map_retouch_error)?
             } else {
@@ -539,10 +629,15 @@ impl KindImpl for HealStrokeKind {
                 .layer(c.layer)
                 .and_then(|n| n.pixels())
                 .expect("resolved raster target");
-            let io = io_of(cx, &c, backdrop);
+            // P-12 (A): the heal reads destination AND source in LINEAR
+            // premultiplied light through the LinearView; install_commit
+            // encodes back exactly.
+            let view = LinearView::Buf(backdrop);
+            let io = io_of(cx, &c, &view);
+            let src_view = src.linear_view();
             let spec = HealSampledSpec {
-                source: src.backdrop(),
-                source_premultiplied: src.premultiplied(),
+                source: &src_view,
+                source_premultiplied: true,
                 offset: offset.expect("checked by cross-field 3"),
             };
             render_heal_stroke(&io, &spec).map_err(map_retouch_error)?
@@ -739,7 +834,8 @@ impl KindImpl for DodgeBurnStrokeKind {
                 .layer(c.layer)
                 .and_then(|n| n.pixels())
                 .expect("resolved raster target");
-            let io = io_of(cx, &c, backdrop);
+            let view = LinearView::Buf(backdrop);
+            let io = io_of(cx, &c, &view);
             render_dodge_burn_stroke(&io, &spec).map_err(map_retouch_error)?
         };
         install_commit(cx, c.layer, outcome, false)
@@ -791,7 +887,8 @@ impl KindImpl for SmudgeStrokeKind {
                 .layer(c.layer)
                 .and_then(|n| n.pixels())
                 .expect("resolved raster target");
-            let io = io_of(cx, &c, backdrop);
+            let view = LinearView::Buf(backdrop);
+            let io = io_of(cx, &c, &view);
             render_smudge_stroke(&io, &spec).map_err(map_retouch_error)?
         };
         // Smudge drags coverage — alpha can decrease.
@@ -835,7 +932,8 @@ impl KindImpl for BlurSharpenStrokeKind {
                 .layer(c.layer)
                 .and_then(|n| n.pixels())
                 .expect("resolved raster target");
-            let io = io_of(cx, &c, backdrop);
+            let view = LinearView::Buf(backdrop);
+            let io = io_of(cx, &c, &view);
             render_blur_sharpen_stroke(&io, &spec).map_err(map_retouch_error)?
         };
         install_commit(cx, c.layer, outcome, false)

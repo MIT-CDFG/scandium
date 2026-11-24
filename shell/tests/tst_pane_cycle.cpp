@@ -1204,7 +1204,10 @@ void TstPaneCycle::G06_theSHIPPEDDialogsControlsAreREACHABLEByTab()
     //   sweep finds 100 controls across the 18 dialogs, so SEVENTY-FIVE (75%)
     //   could vanish under a floor of 25. It had no comment at all, which is
     //   how it survived three floor reviews.
-    QVERIFY2(swept >= 100,
+    // ⛔ 100 -> 99 ON 2026-10-20 (1.0.3 law (l)): the Dither switches in
+    //   Convert Depth... and Convert to Profile... did nothing and were
+    //   removed; the sweep now measures exactly 99. Still the exact count.
+    QVERIFY2(swept >= 99,
              qPrintable(QStringLiteral("swept only %1 controls across %2 dialogs — the sweep is "
                                        "not a sweep").arg(swept).arg(opened)));
     QVERIFY2(empty.isEmpty(),

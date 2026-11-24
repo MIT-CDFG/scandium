@@ -24,8 +24,11 @@ Rectangle {
 
     // The 14a availability surface (the CanvasContextMenu consumption
     // idiom) — one read for every row.
-    readonly property bool gotoEnabled:
-        AppDoc.commandAvailability["history.goto"].enabled === true
+    // P-16: a history jump under a transform/perspective frame is the
+    // ⌘Z defect by mouse; Main passes the frame state in.
+    property bool canvasSessionOpen: false
+    readonly property bool gotoEnabled: !canvasSessionOpen
+        && AppDoc.commandAvailability["history.goto"].enabled === true
     // The cursor row (§7.8 truth relayed by the history door): the last
     // active entry — `active` is journal index < cursor.
     readonly property int cursorRow: {

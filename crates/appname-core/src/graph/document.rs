@@ -1431,13 +1431,19 @@ impl Document {
     /// (§34.4 property-2, which is stated there); for fractional-alpha
     /// pixels the pair is knowingly asymmetric — recorded, with the §5
     /// linear-unification wave as the retirement point.
+    ///
+    /// Each layer converts from ITS OWN storage kind, not the document's
+    /// depth: `edit.paste` installs an opened or pasted image as f32
+    /// storage inside an 8-bit document, and decoding that layer as if it
+    /// were integer storage darkened it (grey 128 exported 55 after
+    /// Convert Depth ▸ 32-bit float). A layer already stored at `to` is
+    /// left unchanged.
     pub(crate) fn convert_depth(&mut self, to: ChannelKind) {
         use crate::io::srgb::{srgb_decode, srgb_encode};
         let from = self.color.depth;
         if from == to {
             return;
         }
-        let int_pair = from != ChannelKind::F32 && to != ChannelKind::F32;
         let ids: Vec<LayerId> = self
             .z_order_walk()
             .into_iter()
@@ -1450,6 +1456,11 @@ impl Document {
         for id in ids {
             let node = self.layers.get_mut(id).expect("walked");
             let src = node.pixels().expect("raster").clone();
+            let skind = src.kind();
+            if skind == to {
+                continue; // already stored at the target depth: unchanged
+            }
+            let int_pair = skind != ChannelKind::F32 && to != ChannelKind::F32;
             let mut dst = crate::buffer::Buffer::new(to, src.model(), src.profile());
             let b = src.bounds();
             for y in b.min.y..b.max.y {

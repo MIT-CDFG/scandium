@@ -10,7 +10,8 @@ you will see, why it happens, and the workaround where one exists.
 This file ships in both release artifacts. It is **not complete until freeze** — task **H-03**
 (2026-09-23) adds every remaining CP-1.0 deferral, every MINOR, every Windows skip, and every
 applied cut line. Entries are recorded on the operator's rulings; no entry is added by a desk on
-its own authority.
+its own authority. Numbers are stable references; a missing number is either reserved for an entry still being
+written, or belonged to a draft that a fix made unnecessary.
 
 ---
 
@@ -400,7 +401,7 @@ redraw them after rotating.
 ## 23 — The Healing Brush is slow on large images
 
 **What you will see.** Heal: 22–24 s per stroke on a 3000×1875 image on an M-series Mac; faster on
-smaller images; optimized in 1.0.1. The stroke completes with the correct result, but the app
+smaller images. The stroke completes with the correct result, but the app
 does not respond until it does.
 
 **Why.** Measured natively on the 1.0 build (one heal stroke on a 5.6-megapixel photograph). The
@@ -409,7 +410,7 @@ operator kept the tool for 1.0 with this note rather than remove it (2026-10-11)
 **Workaround.** Wait for the stroke to finish; the result is correct. On smaller images it is
 faster.
 
-**Status.** Optimized in 1.0.1.
+**Status.** No fix scheduled for 1.0.x.
 
 ---
 
@@ -454,7 +455,7 @@ transform finishes with the correct result.
 
 **Workaround.** Wait for the transform to finish; the result is correct.
 
-**Status.** Planned for 1.0.1.
+**Status.** No fix scheduled for 1.0.x.
 
 ---
 
@@ -479,11 +480,13 @@ Clone Stamp with Sample All Layers on.
 **What you will see.** After Layer ▸ Merge Down, the lower layer's mask is applied into its pixels and
 the mask is removed; the composite is unchanged.
 
-**Why.** Found in the RC7 checks (O-WATCH #1216); recorded on the operator's ruling (t), 2026-10-13.
+**Why.** By design in 1.0.x: merging keeps the picture exactly as it was, and a mask kept on the merged
+layer would also clip the content merged into it. Found in the RC7 checks (O-WATCH #1216); recorded on
+the operator's ruling (t), 2026-10-13, and ratified by the operator on 2026-10-21.
 
 **Workaround.** None needed for the picture, which is unchanged.
 
-**Status.** Planned after 1.0; no date set.
+**Status.** By design in 1.0.x.
 
 ---
 
@@ -512,5 +515,56 @@ or the Visual C++ Redistributable. It has not yet been installed and run on a cl
 **Workaround.** Install the Microsoft Visual C++ Redistributable (x64) before first launch (see README).
 
 **Status.** The clean-machine run follows the release; no date set. Platform: Windows.
+
+---
+
+## 33 — Fill and brush colours on 8-bit documents are stored darker than chosen
+
+**What you will see.** On an 8-bit document (the default for new documents), a colour applied
+with Edit ▸ Fill… or the brush is stored, shown and exported darker than the
+colour you chose: a colour of (230, 26, 26) is stored as (201, 3, 3). Gradient fill layers are
+exact, and colours already in an opened image are not changed.
+
+**Why.** The 8-bit write path of the colour fill and the brush stores the colour's linear value
+where the format expects an sRGB-encoded one (patch row P-12). Measured on 1.0.2: stored,
+displayed and exported all read the same darker value; a gradient fill layer and an opened
+(230, 26, 26) image export unchanged.
+
+**Workaround.** Where the exact colour matters, use a gradient fill layer for flat colour.
+
+**Status.** Fixed in 1.0.3. Platform: macOS and Windows.
+
+---
+
+## 35 — Blends in ProPhoto documents come out slightly light (1.0.3 and later)
+
+**What you will see.** In a document whose working space is not sRGB or Display P3 (for example
+ProPhoto RGB), blending, soft edges, resizing and filters use the sRGB tone curve rather than the
+working space's own. Results can differ from the working space's own math: a 50% blend of white
+over black in a ProPhoto document stores 188 (of 255, in 8-bit or 32-bit float alike) where the
+working space's own math gives about 173. Flat colours and unedited pixels are exact. sRGB and
+Display P3 documents are not affected.
+
+**Why.** Colour values are converted to and from linear light with the sRGB curve in every working
+space, at every bit depth.
+
+**Workaround.** For colour-critical blending, work in an sRGB or Display P3 document.
+
+**Status.** Planned after 1.1. Platform: macOS and Windows.
+
+---
+
+## 37 — Trim with "Transparent pixels" can crop visible fill and shape content
+
+**What you will see.** Image ▸ Trim… based on Transparent pixels ignores fill layers and shape layers,
+and counts the pixels of hidden layers. A document whose only content near an edge is a fill or a
+shape can be cropped past it, and hidden content can stop Trim from cropping what you see.
+
+**Why.** Trim reads the pixels of raster layers, not the picture as it appears on screen. Measured on
+1.0.2 for fill and hidden layers (O-ENGINE-B, 2026-10-20); shape layers take the same code path.
+
+**Workaround.** Edit ▸ Undo restores the canvas.
+
+**Status.** Planned for 1.1 (Trim reads the on-screen picture). Platform: macOS and Windows.
 
 ---

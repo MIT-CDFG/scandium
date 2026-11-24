@@ -28,6 +28,7 @@
 #include "tool_key_dispatcher.h"
 #include "units.h"
 
+#include <QAccessible>
 #include <QClipboard>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -118,6 +119,7 @@ private slots:
     void zoomButtonsReachTheViewThroughAClick();
     void layerRowGesturesSelectAndToggleVisibility();
     void layerRowDoubleClickRenamesTheLayer();
+    void transformFrameKeepsUndoOffTheDocument(); // P-16
     void layerOpacitySliderReachesTheEngine();
     void toolOptionRowControlsReachTheCanvasThroughAClick();
     void undoRedoShortcutsReachTheDocument();
@@ -145,6 +147,7 @@ private slots:
     void undoGestureScrollsTheCursorBackWithoutMovingAVisibleOne();
     // T69: ROADMAP G-02 "dialog keyboard paths"; feeds G-06.
     void adjustmentDialogIsOperableFromTheKeyboard();
+    void adjustmentDialogAppliesAnAssistiveIncrement(); // O-INT 10-20 16:27
     // T70: G-02 dialog keyboard paths, on the must-pass discard confirm.
     void discardConfirmKeyboardPathsDoNotLoseWork();
     // T72: the G-16 census, measured instead of parsed.
@@ -161,6 +164,10 @@ private slots:
     void everyDialogClosesOnEscape();
     // T82: B-10's behavioural half — the state 0 of 60 cases had entered.
     void coldOpenEmptyStateOffersOnlyItsOwnControls();
+    void openedImageStartsWithNoHistory();
+    void depthAndProfileDialogsOfferNoDeadDitherSwitch(); // 1.0.3 law (l)
+    void convertDepthOffersOnlyARealConversion(); // 1.0.3 law (l)
+    void emptyWindowTitleIsTheProductName(); // 1.0.3
 
 private:
     // T82: the COLD-OPEN EMPTY STATE, captured in initTestCase because that
@@ -3221,6 +3228,71 @@ static QList<QQuickItem *> layerRowDelegates(QQuickWindow *win)
     return {};
 }
 
+void TstGestureChrome::transformFrameKeepsUndoOffTheDocument()
+{
+    // P-16 (O-UI3, measured on the shipped v1.0.2): ⌘Z inside a Free
+    // Transform frame undid the document's previous step (the layer's own
+    // Paste) and left the frame on a deleted layer. Natively the chord is
+    // the Edit menu's key equivalent (NSMenu fires the item before the
+    // window sees the key; QTest keys never pass through it), so the
+    // menu items' enabled state is the gate, asserted here alongside the
+    // window Shortcuts and the History panel's row jump (the same defect by
+    // mouse, O-WATCH #1506): while the frame is up all stand down; after
+    // Esc, ⌘Z is the document's again.
+    QVERIFY(m_controller->newDocument(200, 120, QStringLiteral("white")));
+    QVERIFY(m_controller->applyCommand(QStringLiteral("layer.add"), {},
+                                       {{QStringLiteral("kind"), QStringLiteral("raster")},
+                                        {QStringLiteral("newLayerId"), m_controller->newUuid()}}, {})
+                .value(QStringLiteral("ok")).toBool());
+    QVERIFY(m_controller->selectLayerById(
+        m_controller->layers().first().toMap().value(QStringLiteral("layerId")).toString()));
+    QCoreApplication::processEvents();
+    const int layers = m_controller->layers().size();
+    QCOMPARE(layers, 2);
+    QObject *canvas = nullptr;
+    for (QObject *o : m_window->findChildren<QObject *>())
+        if (o->objectName() == QLatin1String("canvasView"))
+            canvas = o;
+    QVERIFY(canvas);
+    qobject_cast<QQuickItem *>(canvas)->forceActiveFocus();
+    const int hist = m_controller->historyEntries().size();
+    QObject *undoItem = nullptr, *redoItem = nullptr;
+    for (QObject *o : m_window->findChildren<QObject *>()) {
+        const QString chord = o->property("chord").toString();
+        if (chord == QLatin1String("Ctrl+Z"))
+            undoItem = o;
+        else if (chord == QLatin1String("Ctrl+Shift+Z"))
+            redoItem = o;
+    }
+    QVERIFY2(undoItem && redoItem, "the Edit menu's Undo/Redo items");
+    QTRY_VERIFY(undoItem->property("enabled").toBool()); // the layer.add is undoable
+    QTest::keyClick(m_window, Qt::Key_T, Qt::ControlModifier);
+    QTRY_VERIFY(canvas->property("transformActive").toBool());
+    QTRY_VERIFY2(!undoItem->property("enabled").toBool(),
+                 "Edit ▸ Undo is enabled under a transform frame: natively ⌘Z fires it");
+    QVERIFY(!redoItem->property("enabled").toBool());
+    // The same defect by mouse (O-WATCH #1506): a History row jump.
+    QObject *historyPanel = nullptr;
+    for (QObject *o : m_window->findChildren<QObject *>())
+        if (o->objectName() == QLatin1String("historyPanel"))
+            historyPanel = o;
+    QVERIFY(historyPanel);
+    QVERIFY2(!historyPanel->property("gotoEnabled").toBool(),
+             "a History row jump is live under a transform frame");
+    QTest::keyClick(m_window, Qt::Key_Z, Qt::ControlModifier);
+    QTest::keyClick(m_window, Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+    QCoreApplication::processEvents();
+    QCOMPARE(m_controller->layers().size(), layers); // the layer.add was NOT undone
+    QCOMPARE(m_controller->historyEntries().size(), hist);
+    QVERIFY(canvas->property("transformActive").toBool());
+    QTest::keyClick(m_window, Qt::Key_Escape);
+    QTRY_VERIFY(!canvas->property("transformActive").toBool());
+    QTRY_VERIFY(undoItem->property("enabled").toBool());
+    QTRY_VERIFY(historyPanel->property("gotoEnabled").toBool());
+    QTest::keyClick(m_window, Qt::Key_Z, Qt::ControlModifier); // outside: the document's
+    QTRY_COMPARE(m_controller->layers().size(), layers - 1);
+}
+
 void TstGestureChrome::layerRowDoubleClickRenamesTheLayer()
 {
     // LayersPanel.qml:121 — double-clicking a row opens its inline name
@@ -5689,6 +5761,91 @@ void TstGestureChrome::undoGestureScrollsTheCursorBackWithoutMovingAVisibleOne()
                             .arg(contentY())));
 }
 
+void TstGestureChrome::adjustmentDialogAppliesAnAssistiveIncrement()
+{
+    // O-UI's find (O-INT 10-20 16:27): VoiceOver's AXIncrement moves an
+    // adjustment field through SpinBox.increase(), which does NOT emit
+    // valueModified; the dialog committed only on valueModified, so Apply
+    // sent the default and a screen-reader user's change was silently
+    // dropped. Here the accessible increaseAction (the assistive route, no
+    // valueModified) then Apply must brighten a mid-grey document.
+    QVERIFY(m_controller->newDocument(200, 120, QStringLiteral("white")));
+    const QString bg = m_controller->layers().first().toMap().value(QStringLiteral("layerId")).toString();
+    QVERIFY(m_controller->applyCommand(QStringLiteral("fill"), {{QStringLiteral("layerId"), bg}},
+        {{QStringLiteral("content"), QStringLiteral("color")},
+         {QStringLiteral("color"), QVariantMap{{QStringLiteral("model"), QStringLiteral("rgb")},
+                                               {QStringLiteral("comps"), QVariantList{0.5, 0.5, 0.5, 0.0}}}}},
+        {}).value(QStringLiteral("ok")).toBool());
+    auto grey = [&]() {
+        QImage px;
+        return m_controller->readRegionImage(QRect(100, 60, 1, 1), &px) ? px.pixelColor(0, 0).red() : -1;
+    };
+    const int before = grey();
+    QVERIFY(before > 40 && before < 220);
+    QQuickItem *btn = nullptr, *arm = nullptr;
+    for (QObject *o : m_window->findChildren<QObject *>()) {
+        if (o->objectName() == QLatin1String("adjustButton"))
+            btn = qobject_cast<QQuickItem *>(o);
+        if (o->objectName() == QLatin1String("adjustMenuBrightnessContrast"))
+            arm = qobject_cast<QQuickItem *>(o);
+    }
+    QVERIFY(btn && arm);
+    QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, center(btn));
+    QCoreApplication::processEvents();
+    QMetaObject::invokeMethod(arm, "triggered");
+    QObject *dlg = nullptr;
+    QTRY_VERIFY((dlg = [&]() -> QObject * {
+        for (QObject *o : m_window->findChildren<QObject *>())
+            if (o->inherits("QQuickDialog") && o->property("visible").toBool())
+                return o;
+        return nullptr;
+    }()) != nullptr);
+    // The first visible spin box (Brightness), through the visual tree.
+    std::function<QQuickItem *(QQuickItem *)> firstSpin = [&](QQuickItem *it) -> QQuickItem * {
+        if (!it || !it->isVisible())
+            return nullptr;
+        if (it->inherits("QQuickSpinBox"))
+            return it;
+        for (QQuickItem *c : it->childItems())
+            if (QQuickItem *f = firstSpin(c))
+                return f;
+        return nullptr;
+    };
+    QQuickItem *spin = firstSpin(dlg->property("contentItem").value<QQuickItem *>());
+    QVERIFY2(spin, "no spin box in Brightness/Contrast");
+    const int start = spin->property("value").toInt();
+    // The route VoiceOver takes on macOS (accessibilityPerformIncrement ->
+    // the item's QAccessibleActionInterface increaseAction).
+    QAccessibleInterface *ax = QAccessible::queryAccessibleInterface(spin);
+    QVERIFY2(ax && ax->actionInterface(), "the spin box exposes no accessible actions");
+    QVERIFY(ax->actionInterface()->actionNames().contains(QAccessibleActionInterface::increaseAction()));
+    auto axIncrease = [&](int n) {
+        for (int i = 0; i < n; ++i)
+            ax->actionInterface()->doAction(QAccessibleActionInterface::increaseAction());
+    };
+    axIncrease(30);
+    QVERIFY(spin->property("value").toInt() > start);
+    // The row's own state followed too: a reset (the row's resetToDefault,
+    // as Reset and a channel switch drive it) brings the FIELD back, not
+    // only a stale copy behind it.
+    QVERIFY(QMetaObject::invokeMethod(spin->parentItem(), "resetToDefault"));
+    QTRY_COMPARE(spin->property("value").toInt(), start);
+    axIncrease(30);
+    QVERIFY(spin->property("value").toInt() > start);
+    const QString apply = m_i18n->tr(QStringLiteral("ui.dialog.apply"));
+    QQuickItem *applyBtn = nullptr;
+    for (QObject *o : dlg->findChildren<QObject *>())
+        if (o->inherits("QQuickAbstractButton") && o->property("text").toString() == apply)
+            applyBtn = qobject_cast<QQuickItem *>(o);
+    QVERIFY(applyBtn);
+    const int layers = m_controller->layers().size();
+    QMetaObject::invokeMethod(applyBtn, "clicked");
+    QTRY_COMPARE(m_controller->layers().size(), layers + 1);
+    QTRY_VERIFY2(grey() > before + 5,
+                 qPrintable(QStringLiteral("the assistive increment was dropped: grey %1 -> %2")
+                                .arg(before).arg(grey())));
+}
+
 void TstGestureChrome::adjustmentDialogIsOperableFromTheKeyboard()
 {
     // ROADMAP-1.0 §5 G-02 names "dialog keyboard paths" as a leg of the
@@ -7484,6 +7641,133 @@ void TstGestureChrome::everyDialogClosesOnEscape()
                                        "and Escape does nothing")
                             .arg(closed)
                             .arg(stayedOpen.join(QStringLiteral(", ")))));
+}
+
+void TstGestureChrome::openedImageStartsWithNoHistory()
+{
+    // P-15 (1.0.3; O-INT 10-19 16:26, WORD 92 (3)): an image opened as a
+    // document recorded "New Document, Paste", so Cmd+Z right after opening
+    // removed the image. Gate: the opened image is NO step in History, Undo
+    // stops there, a History jump cannot go below it, and the title is the
+    // file's name (Save still asks where). Fixture: a synthetic PNG written
+    // by Qt.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString png = dir.filePath(QStringLiteral("photo.png"));
+    QImage img(48, 32, QImage::Format_RGB32);
+    img.fill(QColor(120, 80, 40));
+    QVERIFY(img.save(png, "PNG"));
+
+    QVERIFY2(m_controller->openImageAsDocument(png), qPrintable(m_controller->statusText()));
+    QCoreApplication::processEvents();
+    const int layers = m_controller->layers().size();
+    QVERIFY(layers >= 1);
+    QVERIFY2(m_controller->historyEntries().isEmpty(),
+             qPrintable(QStringLiteral("history rows after open: ")
+                        + QString::number(m_controller->historyEntries().size())));
+    QVERIFY2(!m_controller->canUndo(), "Undo is enabled at open");
+    // ...and so are Edit > Undo / Cmd+Z (O-WATCH #1508: the menu row read
+    // the unguarded flag).
+    auto undoRowEnabled = [&] {
+        return m_controller->commandAvailability().value(QStringLiteral("edit.undo"))
+            .toMap().value(QStringLiteral("enabled")).toBool();
+    };
+    QVERIFY2(!undoRowEnabled(), "Edit > Undo is enabled at open");
+    QVERIFY2(m_controller->windowTitle().contains(QStringLiteral("photo")),
+             qPrintable(m_controller->windowTitle()));
+    QVERIFY2(m_controller->property("documentPath").toString().isEmpty(),
+             "the source became the save path");
+    m_controller->undo();
+    QCOMPARE(m_controller->layers().size(), layers); // nothing removed
+    QCOMPARE(m_controller->statusText(),
+             m_i18n->tr(QStringLiteral("error.history.nothing_to_undo")));
+    // One real edit: one row; undo returns to the opened image, and no
+    // further; a jump below the base is refused.
+    QVERIFY(m_controller->applyCommand(QStringLiteral("layer.add"), {},
+                {{QStringLiteral("kind"), QStringLiteral("raster")},
+                 {QStringLiteral("newLayerId"), m_controller->newUuid()}}, {})
+                .value(QStringLiteral("ok")).toBool());
+    QCOMPARE(m_controller->historyEntries().size(), 1);
+    QVERIFY(m_controller->canUndo());
+    QVERIFY(undoRowEnabled());
+    m_controller->undo();
+    QCOMPARE(m_controller->layers().size(), layers);
+    QVERIFY(!m_controller->canUndo());
+    QVERIFY(!undoRowEnabled());
+    m_controller->undo();
+    QCOMPARE(m_controller->layers().size(), layers);
+    QVERIFY(!m_controller->historyGoto(0).value(QStringLiteral("ok")).toBool());
+    QCOMPARE(m_controller->layers().size(), layers);
+    // A new document has no opened base and no file name.
+    QVERIFY(m_controller->newDocument(32, 32, QStringLiteral("white")));
+    QVERIFY(!m_controller->windowTitle().contains(QStringLiteral("photo")));
+}
+
+void TstGestureChrome::depthAndProfileDialogsOfferNoDeadDitherSwitch()
+{
+    // 1.0.3 (law (l); O-WATCH #1538 measured on v1.0.2: exports were
+    // byte-identical with Dither on or off - the engine ignores the flag).
+    // Convert Depth... and Convert to Profile... no longer show the switch.
+    for (const char *id : {"depthConvertDialog", "convertProfileDialog"}) {
+        QObject *dlg = evalJs(QLatin1String(id)).value<QObject *>();
+        QVERIFY2(dlg, id);
+        int switches = 0;
+        for (QObject *o : dlg->findChildren<QObject *>()) {
+            if (!o->inherits("QQuickSwitch"))
+                continue;
+            ++switches;
+            QVERIFY2(!o->property("text").toString().contains(QStringLiteral("ither")),
+                     qPrintable(QStringLiteral("%1 still shows %2")
+                                    .arg(QLatin1String(id), o->property("text").toString())));
+        }
+        Q_UNUSED(switches);
+    }
+}
+
+void TstGestureChrome::convertDepthOffersOnlyARealConversion()
+{
+    // 1.0.3 (O-UI's law-(l) sweep 10-20): Convert Depth defaulted to 8-bit,
+    // so on an 8-bit document Apply recorded a "Convert Depth" step that
+    // changed nothing. The dialog opens on the other live depth, and Apply
+    // is disabled while the target equals the document's depth.
+    QVERIFY(m_controller->newDocument(64, 40, QStringLiteral("white")));
+    QCoreApplication::processEvents();
+    QCOMPARE(m_controller->property("docDepth").toString(), QStringLiteral("u8"));
+    QObject *dlg = evalJs(QStringLiteral("depthConvertDialog")).value<QObject *>();
+    QVERIFY(dlg);
+    QObject *apply = nullptr, *box = nullptr;
+    for (QObject *o : dlg->findChildren<QObject *>()) {
+        if (o->objectName() == QLatin1String("depthApply")) apply = o;
+        if (!box && o->inherits("QQuickComboBox")) box = o;
+    }
+    QVERIFY(apply && box);
+    evalJs(QStringLiteral("depthConvertDialog.open()"));
+    QTRY_VERIFY(evalJs(QStringLiteral("depthConvertDialog.visible")).toBool());
+    QVERIFY2(apply->property("enabled").toBool(), "the default target is not a real conversion");
+    QCOMPARE(evalJs(QStringLiteral("depthConvertDialog.depths[%1].to")
+                        .arg(box->property("currentIndex").toInt())).toString(),
+             QStringLiteral("f32"));
+    box->setProperty("currentIndex", 0); // u8 = the document's depth
+    QVERIFY2(!apply->property("enabled").toBool(), "Apply offered a conversion to the same depth");
+    evalJs(QStringLiteral("depthConvertDialog.close()"));
+    QCoreApplication::processEvents();
+}
+
+void TstGestureChrome::emptyWindowTitleIsTheProductName()
+{
+    // 1.0.3 (O-WATCH #1539; measured on v1.0.2 by O-ENGINE-B at first
+    // launch AND after File > Close): with no document the window read
+    // "Appname", the D-43 placeholder; titled windows read "{doc} -
+    // Scandium". Both empty states carry the product name.
+    // Launch state: a controller that has never had a document.
+    DocumentController fresh(&m_i18n->catalog());
+    QCOMPARE(fresh.windowTitle(), QStringLiteral("Scandium"));
+    // After File > Close.
+    QVERIFY(m_controller->newDocument(32, 32, QStringLiteral("white")));
+    QVERIFY(m_controller->windowTitle().endsWith(QStringLiteral("Scandium")));
+    QVERIFY(m_controller->closeDocument());
+    QCOMPARE(m_controller->windowTitle(), QStringLiteral("Scandium"));
+    QVERIFY(m_controller->newDocument(32, 32, QStringLiteral("white")));
 }
 
 void TstGestureChrome::coldOpenEmptyStateOffersOnlyItsOwnControls()

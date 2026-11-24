@@ -613,7 +613,7 @@ regenerated pseudo, staged pending that bind. `bogos/` and
 | `ui.dialog.class_c_note` | — | — |
 | `ui.dialog.close` | — | shared dialog close action |
 | `ui.dialog.convert_profile.bpc` | — | — |
-| `ui.dialog.convert_profile.dither` | — | — |
+| `ui.dialog.convert_profile.dither` | — | RETIRED 1.0.3: the switch did nothing and was removed (law (l), O-WATCH #1538) |
 | `ui.dialog.convert_profile.intent` | — | — |
 | `ui.dialog.convert_profile.profile` | — | — |
 | `ui.dialog.convert_profile.title` | — | — |
@@ -626,7 +626,7 @@ regenerated pseudo, staged pending that bind. `bogos/` and
 | `ui.dialog.crop.x` | — | — |
 | `ui.dialog.crop.y` | — | — |
 | `ui.dialog.delete_confirm.message` | `{name}` | 14b: §32.5 named-object destructive-confirm TEMPLATE (message body) — the `DeleteConfirmDialog.qml` mint-queue candidate; `{name}` = the layer's own name (info truth), PRESERVED in all four locales; register from `dialog.recovery.discard_confirm` (Delete verb = `ui.menu.edit.delete`) |
-| `ui.dialog.depth.dither` | — | — |
+| `ui.dialog.depth.dither` | — | RETIRED 1.0.3: the switch did nothing and was removed (law (l), O-WATCH #1538) |
 | `ui.dialog.depth.title` | — | — |
 | `ui.dialog.depth.to` | — | — |
 | `ui.dialog.discard_confirm.title` | — | O-INT #8, standing priority (4)-3 confirm-on-replace (operator ruling 2026-08-31: "the dirty flag ships WITH its readers in one change, or it is decoration"). MINTED RATHER THAN COMPOSED, and the check that forced it: `dialog.recovery.discard_confirm_never_saved` was recorded in the spec seed as "the exact sentence a confirm-on-replace needs" — its VALUE is "This document has never been saved: it exists nowhere else and will be deleted entirely", which is about deleting a RECOVERY LOG, and its `dialog.recovery.` namespace says so. The id existed; the string said something else. `DeleteConfirmDialog`'s precedent composes from cataloged values where the ACTION NAME carries the meaning — here the MESSAGE IS THE FEATURE, so there was nothing to compose from. Cancel reuses `ui.dialog.cancel`; no fourth id minted. Readers: `DiscardConfirmDialog.qml` via `Main.qml` `confirmDiscard()` — File > New, File > Open (covering the recovery branch), and the window close (dialog title); v5.6 fold-in: register under `ui.dialog` beside `delete_confirm` |

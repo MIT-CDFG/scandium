@@ -22,38 +22,38 @@ predicates — §10.5 / AMENDMENT 8 clause (c).
 | `01-launch.png` | 33640 | 1280×800 | `e876cef9ba01d92a` | `tour.cpp` `capture()` — window grab |
 | `02-new-document.png` | 40484 | 1280×800 | `17e13e903c5d914c` | `tour.cpp` `capture()` — window grab |
 | `03-zoom-200.png` | 39929 | 1280×800 | `857e391519046ac7` | `tour.cpp` `capture()` — window grab |
-| `04-brush-stroke.png` | 46969 | 1280×800 | `51f44324d16d44f0` | `tour.cpp` `capture()` — window grab |
-| `05-eraser-stroke.png` | 72796 | 1280×800 | `d4ac1159a9e14896` | `tour.cpp` `capture()` — window grab |
-| `06-undo.png` | 47141 | 1280×800 | `0acad091f4773c97` | `tour.cpp` `capture()` — window grab |
-| `07-select-fill.png` | 47749 | 1280×800 | `541d8c02d16f1dd1` | `tour.cpp` `capture()` — window grab |
-| `08-layers-v2.png` | 55173 | 1280×800 | `c03f2560a0b87012` | `tour.cpp` `capture()` — window grab |
-| `08b-hidden-eye.png` | 57217 | 1280×800 | `46815d9c13142b4c` | `tour.cpp` `capture()` — window grab |
-| `09-resize.png` | 60427 | 1280×800 | `95d4470030ecabbb` | `tour.cpp` `capture()` — window grab |
-| `10-paste.png` | 61071 | 1280×800 | `0e65b179596b8dfc` | `tour.cpp` `capture()` — window grab |
-| `11-export-reimport.png` | 60611 | 1280×800 | `1a847b45d991474e` | `tour.cpp` `capture()` — window grab |
-| `12-vector-shape.png` | 63972 | 1280×800 | `8a43432eb61048ae` | `tour.cpp` `capture()` — window grab |
-| `13-path-selection.png` | 64595 | 1280×800 | `1d39cd54417ba2d0` | `tour.cpp` `capture()` — window grab |
-| `15-cut.png` | 68014 | 1280×800 | `99a66b01ced3595c` | `tour.cpp` `capture()` — window grab |
-| `17-selection-doors.png` | 71055 | 1280×800 | `19131d1fdd724162` | `tour.cpp` `capture()` — window grab |
-| `19-perspective.png` | 69311 | 1280×800 | `60bf9e48a1ef543d` | `tour.cpp` `capture()` — window grab |
-| `22-filter-blur.png` | 103337 | 1280×800 | `f13a7b42ef7346d7` | `tour.cpp` `capture()` — window grab |
-| `24-heal-spot.png` | 108973 | 1280×800 | `58c2fe22abe3daed` | `tour.cpp` `capture()` — window grab |
-| `25-blend-luminosity.png` | 111232 | 1280×800 | `6a4abbe9ec49946c` | `tour.cpp` `capture()` — window grab |
-| `26-blend-restored.png` | 112886 | 1280×800 | `1d548c0a58320113` | `tour.cpp` `capture()` — window grab |
-| `27-fill-layer.png` | 109207 | 1280×800 | `8f012b1d794a1014` | `tour.cpp` `capture()` — window grab |
-| `28-mask-reveal-all.png` | 101506 | 1280×800 | `515f5aca6fed5e92` | `tour.cpp` `capture()` — window grab |
-| `29-sponge.png` | 109075 | 1280×800 | `72a9a2b4efc4e7a4` | `tour.cpp` `capture()` — window grab |
-| `30-import-jpeg.png` | 116511 | 1280×800 | `c9f46e24ddce837e` | `tour.cpp` `capture()` — window grab |
-| `31-discard-confirm.png` | 94691 | 1280×800 | `b73b4b5eeae73868` | `tour.cpp` `capture()` — window grab |
-| `32-mask-panel.png` | 108697 | 1280×800 | `630e494918e21a08` | `tour.cpp` `capture()` — window grab |
-| `33-adjust-brightness-contrast.png` | 84069 | 1280×800 | `f42a94fcf28a626b` | `tour.cpp`, not via `capture()` — see the source for `33-adjust-brightness-contrast.png` |
-| `34-adjust-levels.png` | 85325 | 1280×800 | `bd043880c9e6fa9c` | `tour.cpp`, not via `capture()` — see the source for `34-adjust-levels.png` |
-| `35-adjust-hue-saturation.png` | 89194 | 1280×800 | `e93b846922db3bac` | `tour.cpp`, not via `capture()` — see the source for `35-adjust-hue-saturation.png` |
-| `36-adjust-exposure.png` | 81752 | 1280×800 | `3de6db6b3bd80acb` | `tour.cpp`, not via `capture()` — see the source for `36-adjust-exposure.png` |
-| `37-adjust-threshold.png` | 81246 | 1280×800 | `41e055a76429cc21` | `tour.cpp`, not via `capture()` — see the source for `37-adjust-threshold.png` |
-| `38-adjust-curves.png` | 80038 | 1280×800 | `146c41f946495652` | `tour.cpp`, not via `capture()` — see the source for `38-adjust-curves.png` |
-| `39-about.png` | 135167 | 1280×800 | `38d9f9fec9264bf4` | `tour.cpp` `capture()` — window grab |
-| `export-check.png` | 2978 | 320×200 | `ccf94aea3664b685` | `tour.cpp`, not via `capture()` — see the source for `export-check.png` |
+| `04-brush-stroke.png` | 46057 | 1280×800 | `6db74fbcc587adf1` | `tour.cpp` `capture()` — window grab |
+| `05-eraser-stroke.png` | 61803 | 1280×800 | `311d7592a56c5e64` | `tour.cpp` `capture()` — window grab |
+| `06-undo.png` | 46595 | 1280×800 | `b8aeb08420d3eb93` | `tour.cpp` `capture()` — window grab |
+| `07-select-fill.png` | 47237 | 1280×800 | `e3db0a105e6e6cd3` | `tour.cpp` `capture()` — window grab |
+| `08-layers-v2.png` | 54672 | 1280×800 | `26c0a53f372adf01` | `tour.cpp` `capture()` — window grab |
+| `08b-hidden-eye.png` | 56720 | 1280×800 | `bba82039cd4b1267` | `tour.cpp` `capture()` — window grab |
+| `09-resize.png` | 60159 | 1280×800 | `3ee29a32ec42ac2c` | `tour.cpp` `capture()` — window grab |
+| `10-paste.png` | 60792 | 1280×800 | `cc9cf97f417951a5` | `tour.cpp` `capture()` — window grab |
+| `11-export-reimport.png` | 60347 | 1280×800 | `726cf5c6d3ba86d5` | `tour.cpp` `capture()` — window grab |
+| `12-vector-shape.png` | 63802 | 1280×800 | `486bd44265dc6924` | `tour.cpp` `capture()` — window grab |
+| `13-path-selection.png` | 64281 | 1280×800 | `57637a408e81d918` | `tour.cpp` `capture()` — window grab |
+| `15-cut.png` | 66975 | 1280×800 | `92ab8a94caab1e69` | `tour.cpp` `capture()` — window grab |
+| `17-selection-doors.png` | 70134 | 1280×800 | `a048e6a8242dfdfc` | `tour.cpp` `capture()` — window grab |
+| `19-perspective.png` | 65314 | 1280×800 | `3ca1698f787b43cd` | `tour.cpp` `capture()` — window grab |
+| `22-filter-blur.png` | 84564 | 1280×800 | `55506b457ce5454a` | `tour.cpp` `capture()` — window grab |
+| `24-heal-spot.png` | 89130 | 1280×800 | `d2d0f551af88b89f` | `tour.cpp` `capture()` — window grab |
+| `25-blend-luminosity.png` | 91638 | 1280×800 | `06cd7cffdadf5c4a` | `tour.cpp` `capture()` — window grab |
+| `26-blend-restored.png` | 93220 | 1280×800 | `fcf6234feb81f3c9` | `tour.cpp` `capture()` — window grab |
+| `27-fill-layer.png` | 99530 | 1280×800 | `3060656c0110e6c2` | `tour.cpp` `capture()` — window grab |
+| `28-mask-reveal-all.png` | 91374 | 1280×800 | `efde5b0f872086a2` | `tour.cpp` `capture()` — window grab |
+| `29-sponge.png` | 99989 | 1280×800 | `4ddcbec50419c2ac` | `tour.cpp` `capture()` — window grab |
+| `30-import-jpeg.png` | 103272 | 1280×800 | `301d4da1952bbeb7` | `tour.cpp` `capture()` — window grab |
+| `31-discard-confirm.png` | 86910 | 1280×800 | `75d09a6dda20e596` | `tour.cpp` `capture()` — window grab |
+| `32-mask-panel.png` | 95332 | 1280×800 | `30f509f3758c4052` | `tour.cpp` `capture()` — window grab |
+| `33-adjust-brightness-contrast.png` | 76691 | 1280×800 | `1f81b8f2d7b03969` | `tour.cpp`, not via `capture()` — see the source for `33-adjust-brightness-contrast.png` |
+| `34-adjust-levels.png` | 79745 | 1280×800 | `ae3ea81b701f3ff8` | `tour.cpp`, not via `capture()` — see the source for `34-adjust-levels.png` |
+| `35-adjust-hue-saturation.png` | 83341 | 1280×800 | `59338981ecd59a44` | `tour.cpp`, not via `capture()` — see the source for `35-adjust-hue-saturation.png` |
+| `36-adjust-exposure.png` | 74312 | 1280×800 | `33b5a80ebf49e640` | `tour.cpp`, not via `capture()` — see the source for `36-adjust-exposure.png` |
+| `37-adjust-threshold.png` | 72962 | 1280×800 | `35394171f33b21d9` | `tour.cpp`, not via `capture()` — see the source for `37-adjust-threshold.png` |
+| `38-adjust-curves.png` | 73331 | 1280×800 | `1384254360ead874` | `tour.cpp`, not via `capture()` — see the source for `38-adjust-curves.png` |
+| `39-about.png` | 130985 | 1280×800 | `88ec1f4c51df4a8d` | `tour.cpp` `capture()` — window grab |
+| `export-check.png` | 2868 | 320×200 | `986821ca5a5c1641` | `tour.cpp`, not via `capture()` — see the source for `export-check.png` |
 
 **35 images, 0 unattributed.** `tour.cpp` declares **29** `capture()` frames
 and **8** other `.png` literal(s).

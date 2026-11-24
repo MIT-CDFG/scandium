@@ -363,7 +363,15 @@ Dialog {
                     to: Math.round(modelData.max * scale)
                     stepSize: Math.max(1, Math.round(modelData.step * scale))
                     value: Math.round(parent.numValue * scale)
-                    onValueModified: parent.numValue = value / scale
+                    // Follow EVERY route that moves the field, not only
+                    // valueModified: VoiceOver's AXIncrement goes through
+                    // increase(), which does not emit it, so a screen
+                    // reader's change was silently dropped at Apply (O-UI's
+                    // find, O-INT 10-20 16:27). The guard keeps the initial
+                    // binding (value FROM numValue) from writing back a
+                    // rounded copy of a row's default.
+                    onValueChanged: if (value !== Math.round(parent.numValue * scale))
+                                        parent.numValue = value / scale
                     textFromValue: function (v) { return (v / scale).toFixed(modelData.integer ? 0 : 2); }
                     valueFromText: function (t) { return Math.round(parseFloat(t) * scale); }
                 }

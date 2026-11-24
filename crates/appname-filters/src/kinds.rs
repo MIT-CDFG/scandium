@@ -370,8 +370,12 @@ impl KindImpl for FilterApplyKind {
                 .layer(lid)
                 .and_then(|n| n.pixels())
                 .expect("checked raster");
+            // P-12 (A): the filter runs in LINEAR premultiplied light (as
+            // its smart-filter twin does in the composite); `edit_region_at`
+            // encodes the write-back (§6.4's one boundary).
+            let (skind, spm) = (buf.kind(), buf.premultiplied());
             materialize_apron(
-                |p| buf.read_pixel_f32(p),
+                |p| appname_core::io::png_io::linearize_storage(buf.read_pixel_f32(p), skind, spm),
                 in_rect,
                 data_bounds,
                 filter.edge(),

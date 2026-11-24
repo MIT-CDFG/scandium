@@ -43,6 +43,14 @@ pub trait Backdrop {
     /// to 4; absent space reads all-zero (ES §2.4 edge rule).
     fn read_pixel(&self, p: IVec2) -> [f32; 4];
 
+    /// The storage form behind [`Backdrop::read_pixel`]'s values (P-12 (A),
+    /// §6.4's one boundary): a painting op decodes a touched pixel from it
+    /// and encodes its result back. The default — linear premultiplied f32
+    /// — is the identity, which every oracle/test surface is.
+    fn storage_form(&self) -> (appname_core::ChannelKind, bool) {
+        (appname_core::ChannelKind::F32, true)
+    }
+
     /// Dense read of one lod-0 tile (row-major `TILE × TILE`). The default
     /// loops [`Backdrop::read_pixel`]; implementors with tile access
     /// override it to skip per-pixel lookups.
@@ -62,6 +70,10 @@ pub trait Backdrop {
 impl Backdrop for Buffer {
     fn read_pixel(&self, p: IVec2) -> [f32; 4] {
         self.read_pixel_f32(p)
+    }
+
+    fn storage_form(&self) -> (appname_core::ChannelKind, bool) {
+        (self.kind(), self.premultiplied())
     }
 
     fn read_tile_dense(&self, c: TileCoord, out: &mut [[f32; 4]]) {
@@ -218,6 +230,27 @@ pub fn present_tile<B: Backdrop + ?Sized>(
     };
     let mut pixels = vec![[0.0f32; 4]; TILE * TILE];
     backdrop.read_tile_dense(coord, &mut pixels);
+    // P-12 (A): a PAINT dab computes in LINEAR premultiplied light — its
+    // colour is linear (`decode_color_param`) — so the touched pixel is
+    // decoded from the backdrop's storage form and its result encoded back.
+    // Erase scales all four components, exact in either form, and the
+    // single-component ops act on coverage, not colour: both stay as-is.
+    let (skind, spm) = backdrop.storage_form();
+    let linear_storage = skind == appname_core::ChannelKind::F32 && spm;
+    let dec = |v: [f32; 4]| {
+        if linear_storage {
+            v
+        } else {
+            appname_core::io::png_io::linearize_storage(v, skind, spm)
+        }
+    };
+    let enc = |v: [f32; 4]| {
+        if linear_storage {
+            v
+        } else {
+            appname_core::io::png_io::storage_from_linear(v, skind, spm)
+        }
+    };
 
     let rect = coord.pixel_rect();
     let mut any = false;
@@ -233,7 +266,12 @@ pub fn present_tile<B: Backdrop + ?Sized>(
                 // §15.5: src_a = opacity · cov_p · sel(p); v1 cov_p = S.cov.
                 let src_a = opts.opacity * c * sel;
                 if src_a > 0.0 {
-                    let dst = pixels[i];
+                    let raw = pixels[i];
+                    let dst = if matches!(op, PaintOp::Paint { .. }) {
+                        dec(raw)
+                    } else {
+                        raw
+                    };
                     match op {
                         PaintOp::Paint {
                             color,
@@ -249,23 +287,23 @@ pub fn present_tile<B: Backdrop + ?Sized>(
                                 // rejects other modes with the flag).
                                 if dst[3] > 0.0 {
                                     let ia = 1.0 - src_a;
-                                    pixels[i] = [
+                                    pixels[i] = enc([
                                         color[0] * src_a * dst[3] + dst[0] * ia,
                                         color[1] * src_a * dst[3] + dst[1] * ia,
                                         color[2] * src_a * dst[3] + dst[2] * ia,
                                         dst[3],
-                                    ];
+                                    ]);
                                     any = true;
                                 }
                             } else {
                                 let src =
                                     [color[0] * src_a, color[1] * src_a, color[2] * src_a, src_a];
-                                pixels[i] = match blend {
+                                pixels[i] = enc(match blend {
                                     BlendMode::Normal => src_over(dst, src),
                                     other => kernels
                                         .expect("check_op verified the kernel table")
                                         .composite(*other, dst, src),
-                                };
+                                });
                                 any = true;
                             }
                         }

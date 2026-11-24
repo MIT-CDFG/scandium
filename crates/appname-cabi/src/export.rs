@@ -178,7 +178,17 @@ pub(crate) fn export_encoded_bytes(
     // readback-vs-export divergence; the pure-raster fast path stays only
     // where render is byte-identical to core — pinned by the render-vs-core
     // cross-check suite).
-    if format == "png" && !appname_core::has_visible_parametric_content(doc) {
+    // ICC carriage (the export-ICC defect fix, 1.0.3 P-14): the ONE
+    // working-profile mapping. sRGB / untagged embed nothing (byte-identical
+    // to before); a builtin like Display P3 / ProPhoto embeds its
+    // synthesized profile; an embedded ICC embeds its own bytes.
+    let profile_bytes: Option<Vec<u8>> = appname_io::working_profile_icc(working_space(doc));
+    // Core's byte-stable PNG writer carries no profile, so it serves only
+    // documents that embed none.
+    if format == "png"
+        && profile_bytes.is_none()
+        && !appname_core::has_visible_parametric_content(doc)
+    {
         let rasters = doc
             .z_order_walk()
             .iter()
@@ -207,16 +217,6 @@ pub(crate) fn export_encoded_bytes(
             ))
         })?;
     let plane = composite.region_rgba_f32(frame);
-
-    // ICC carriage: embedded working profile bytes ride under the default
-    // Embed policy; builtins/untagged embed nothing (module doc).
-    use appname_core::graph::document::DocProfileSource;
-    let profile_bytes: Option<Vec<u8>> =
-        doc.profile(doc.color().working)
-            .and_then(|p| match &p.source {
-                DocProfileSource::Icc(bytes) => Some(bytes.as_ref().clone()),
-                _ => None,
-            });
 
     let meta = Metadata::default();
     let img = ExportImage {
@@ -371,5 +371,15 @@ mod tests {
         assert_eq!(q90a, q90b, "deterministic encode (D-48 discipline)");
         assert_ne!(q90a, q10, "quality is live");
         assert!(q90a.starts_with(&[0xFF, 0xD8]), "JPEG SOI");
+    }
+}
+
+/// The document's working profile as the io export doors read it.
+pub(crate) fn working_space(doc: &appname_core::Document) -> appname_io::PdfWorkingSpace<'_> {
+    use appname_core::graph::document::DocProfileSource;
+    match doc.profile(doc.color().working).map(|p| &p.source) {
+        Some(DocProfileSource::Builtin(space)) => appname_io::PdfWorkingSpace::Builtin(*space),
+        Some(DocProfileSource::Icc(bytes)) => appname_io::PdfWorkingSpace::Icc(bytes),
+        _ => appname_io::PdfWorkingSpace::Untagged,
     }
 }

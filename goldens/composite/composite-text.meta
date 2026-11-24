@@ -6,7 +6,7 @@ witnesses: text composite SERVES (frame-16 tofu wall fell with the composite leg
 evidence: undo/redo byte-identity + journal-replay identity re-proven at production (state hash ContentHash(64dd2ce32983b3932c3a2d913c87817d12dd7ace942617a596d5c400d63a575c))
 invariant: export_png_bytes == encode(composite_plane_f32) byte-for-byte (406 bytes) — the export==readback one-truth wall (§34.3 single composite math)
 package: composite-text.appname (1052667 bytes)
-package.sha256: 749b0185fbbe8292ba74e4701c5038c8d0a91bb81a14afc82f7c4aa0b606b7a9
+package.sha256: e3f846628d27aee10574fcdf2e8db47f7d7c4c284a3521d32073b6a6732b3fd8
 export: composite-text.png (406 bytes)
 export.sha256: b39f0f22df7bc6c8c16fefa863cbfa241614868211a6a248e4733c978f4a1ebb
 rule: goldens change only via O-QA review (plan section 0.6 rule 6); regenerate with `cargo run -p appname-conformance --bin regen_composite_goldens`

@@ -408,6 +408,27 @@ fn export_plane(engine: &Engine) -> Result<(u32, u32, Vec<f32>), Failure> {
 /// §29.1 io export pipeline (finding 4: closes W21/W10/W13/W15 CLI legs).
 /// PNG keeps its own byte-stable path ([`export_bytes`]); the other five
 /// formats + jpeg/webp `--quality` route here.
+/// The document's working profile as the io export doors read it — the
+/// same mapping the ABI export uses (cabi `export::working_space`).
+fn working_space(doc: &appname_core::Document) -> appname_io::PdfWorkingSpace<'_> {
+    use appname_core::graph::document::DocProfileSource;
+    match doc.profile(doc.color().working).map(|p| &p.source) {
+        Some(DocProfileSource::Builtin(space)) => appname_io::PdfWorkingSpace::Builtin(*space),
+        Some(DocProfileSource::Icc(bytes)) => appname_io::PdfWorkingSpace::Icc(bytes),
+        _ => appname_io::PdfWorkingSpace::Untagged,
+    }
+}
+
+/// Whether this document embeds a profile on raster export (the export-ICC
+/// defect fix, 1.0.3 P-14): sRGB / untagged embed nothing and keep the
+/// byte-stable PNG path; anything else goes through the profile-carrying io
+/// pipeline.
+fn embeds_profile(engine: &Engine) -> bool {
+    engine
+        .document()
+        .is_some_and(|d| appname_io::working_profile_icc(working_space(d)).is_some())
+}
+
 fn export_bytes_format(
     engine: &Engine,
     format: &str,
@@ -439,11 +460,15 @@ fn export_bytes_format(
     let preset = ExportPreset::from_wire(&wire).map_err(codec_failure)?;
     let meta = appname_io::Metadata::default();
     let stem = "composite";
+    // ICC carriage (the export-ICC defect fix): the one shared mapping —
+    // sRGB / untagged embed nothing, other builtins their synthesized
+    // profile, an embedded ICC its own bytes (it used to be `None` always).
+    let icc = appname_io::working_profile_icc(working_space(doc));
     let source = ExportSource {
         width: w,
         height: h,
         plane: &plane,
-        icc: None,
+        icc: icc.as_deref(),
         meta: &meta,
         doc_name: stem,
         ppi,
@@ -967,7 +992,7 @@ fn run(cli: &Cli, cat: &i18n::Catalog) -> Result<ExitCode, Failure> {
                 ));
             }
             let loaded = load_doc(doc)?;
-            let bytes = if format == "png" {
+            let bytes = if format == "png" && !embeds_profile(&loaded.engine) {
                 export_bytes(&loaded.engine)? // byte-stable golden path
             } else {
                 export_bytes_format(&loaded.engine, format, *quality)?

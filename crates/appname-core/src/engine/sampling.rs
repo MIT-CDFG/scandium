@@ -224,6 +224,26 @@ impl SamplingComposite<'_> {
         out
     }
 
+    /// Composite this document pixel bottom-to-top in LINEAR premultiplied
+    /// working values: each participant's storage pixel goes through
+    /// [`crate::io::png_io::linearize_storage`] (§6.4's one boundary)
+    /// before the same source-over — the P-12 (A) retouch suite reads
+    /// sampled composites through this (1.0.3 port of lane's additive
+    /// method; main has no Blend If, so coverage is the masks alone).
+    pub fn read_pixel_linear(&self, p: IVec2) -> [f32; 4] {
+        let mut out = [0.0f32; 4];
+        for l in &self.layers {
+            let src = crate::io::png_io::linearize_storage(
+                l.pixels.read_pixel_f32(p),
+                l.pixels.kind(),
+                l.pixels.premultiplied(),
+            );
+            let cov = layer_effective_coverage(&l.masks, p);
+            out = source_over_storage(out, src, l.alpha_scale, cov);
+        }
+        out
+    }
+
     /// The storage posture of the composited value — the BOTTOM-MOST
     /// participant's, which is exactly what `image.flatten` leaves behind
     /// (its receiver is the lowest visible layer and keeps its own buffer

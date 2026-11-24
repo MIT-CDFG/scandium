@@ -189,6 +189,31 @@ impl KindContext<'_> {
         self.doc
     }
 
+    /// The §4.6 flattened composite of `frame` — linear premultiplied,
+    /// row-major `w·h·4` — through the export's own path
+    /// (`png_io::composite_frame_linear`) with this context's seams, so a
+    /// kind that reads "what the document shows" (`doc.trim`'s colour
+    /// bases) reads exactly what an export of that rect shows. Typed
+    /// refusals are the export's.
+    pub fn composite_linear(&self, frame: IRect) -> Result<Vec<f32>, EngineError> {
+        if self.doc.color().mode != crate::tile::model::ColorModelKind::Rgba {
+            return Err(EngineError::new(
+                crate::engine::error::ErrorCode::NotImplemented,
+                "composite readback of non-rgba document modes needs the §5/§6 conversion \
+                 pipeline arm (mode-convert door C5 covers documents converted back to rgba)",
+            ));
+        }
+        crate::io::png_io::composite_frame_linear(
+            self.doc,
+            self.ops,
+            self.text,
+            self.vector,
+            self.fill_convert,
+            self.blend_kernels,
+            frame,
+        )
+    }
+
     /// Bytes of a package/session asset (e.g. an `appname.samples.v1`
     /// blob), by id. Assets are opaque values to core (D-48 captured
     /// values); the impl owns decoding.

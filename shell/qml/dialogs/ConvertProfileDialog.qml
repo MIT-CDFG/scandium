@@ -58,7 +58,9 @@ Dialog {
             text: AppI18n.tr("ui.dialog.convert_profile.bpc")
             checked: true // contract default TRUE
         }
-        Switch { id: dither; text: AppI18n.tr("ui.dialog.convert_profile.dither"); checked: true }
+        // 1.0.3 (law (l), O-WATCH #1538): the Dither switch did nothing (the
+        // engine ignores the flag), so it is removed; the command says what
+        // the engine does: no dither.
         Label {
             visible: root.errorText !== ""; text: root.errorText
             color: Theme.warnText; wrapMode: Text.WordWrap; Layout.maximumWidth: 280
@@ -74,7 +76,7 @@ Dialog {
                         profile: root.profiles[profile.currentIndex].id,
                         intent: root.intents[intent.currentIndex],
                         blackPointCompensation: bpc.checked,
-                        dither: dither.checked
+                        dither: false
                     }, "");
                     if (r.ok) root.close(); else root.errorText = r.code + ": " + r.message;
                 }

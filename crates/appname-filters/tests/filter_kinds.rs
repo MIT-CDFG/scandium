@@ -72,14 +72,20 @@ fn deselect(e: &mut Engine, n: u32) {
         .unwrap();
 }
 
+/// LINEAR premultiplied working value at (x, y). // P-12 (A): read through the §6.4 storage boundary (u8 storage is sRGB-encoded).
 fn pixel(e: &Engine, layer: appname_core::LayerId, x: i32, y: i32) -> [f32; 4] {
-    e.document()
+    let b = e
+        .document()
         .unwrap()
         .layer(layer)
         .unwrap()
         .pixels()
-        .unwrap()
-        .read_pixel_f32(IVec2::new(x, y))
+        .unwrap();
+    appname_core::io::png_io::linearize_storage(
+        b.read_pixel_f32(IVec2::new(x, y)),
+        b.kind(),
+        b.premultiplied(),
+    )
 }
 
 /// Straight encoded readback (test axis of the §16.3 blur pins).

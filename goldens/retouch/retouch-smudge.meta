@@ -2,10 +2,10 @@ golden: retouch-smudge
 producer: appname-conformance regen_retouch_goldens via the ASSEMBLED engine; two independent productions byte-compared
 inputs: doc.new 128x96 white; brush.stroke hard-round-16 red[1,0,0,0] sizePx 10 (base band); smudge.stroke strength 0.8 over the same samples path (drags color along the stroke)
 witnesses: smudge journaled; undo/redo/replay re-prove D-48 identity
-evidence: undo/redo byte-identity + journal-replay identity re-proven at production (state hash ContentHash(ba7ec87234687ad7255ece2d5074065e31b4214bc4f510da1e2966c0430b9fa5))
+evidence: undo/redo byte-identity + journal-replay identity re-proven at production (state hash ContentHash(0efc99a472685422ba627fb3f22c427f6e0384d05bced2dc641864d280fdaa09))
 package: retouch-smudge.appname (265907 bytes)
-package.sha256: dfcc2ae1181289f77cf377a9ba8e29906d0bde5a31ba00953e30e16513ec3351
-export: retouch-smudge.png (3837 bytes)
-export.sha256: cbf038f2ea49fa84e9315c0a3664b863a106cdfab2fbe83daa8508b347f37f6e
+package.sha256: 5455aba23987327178ff792b4d07486068560c1adc5a7f03ea1103b4231d0e17
+export: retouch-smudge.png (3601 bytes)
+export.sha256: 2e848244077caebf723e3db62f98b99403d47b82482b41c6001e2305181c1c90
 seed-rationale: dynamics RNG is command-seeded (PCG32, §15.4; omitted → 0); Part 45 retouch stochastic choices derive from blake3(mergeKey) (§45 intro; absent → blake3(id)) — replay bit-identical either way; fixed ids + fixed seeds pin two-production byte-identity
 rule: goldens change only via O-QA review (plan section 0.6 rule 6); regenerate with `cargo run -p appname-conformance --bin regen_retouch_goldens`

@@ -213,7 +213,15 @@ fn support_plane(cx: &KindContext<'_>, layer: LayerId) -> Option<(Plane, IRect)>
                 1.0
             };
             if cov > 0.0 {
-                plane.set(x, y, buf.read_pixel_f32(p));
+                // P-12 (A): statistics over LINEAR premultiplied values, the
+                // same domain the bake (`edit_region_at`) and an f32
+                // document use (§6.4's one boundary).
+                let v = buf.read_pixel_f32(p);
+                plane.set(
+                    x,
+                    y,
+                    appname_core::io::png_io::linearize_storage(v, buf.kind(), buf.premultiplied()),
+                );
             } // else: stays (0,0,0,0) — excluded (§17.1 a = 0 rule)
         }
     }

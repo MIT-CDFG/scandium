@@ -17,8 +17,11 @@ Spec: plan AGENT-ASSIGNMENTS-full-build.md §2.1 row "Test harness v1" and
   `MANIFEST.sha256`.
 - `selftest/reference.appname` — the CLI selftest fixed-script package
   (CP-0.3: doc.new + brush leg), byte-reproduced by mirroring the script
-  on the assembled engine; sha256 matches the O-CORE-log stroke-wiring
-  record `2484d11a…82a181`, 527851 bytes, state_hash `71ef71521484…`
+  on the assembled engine; sha256 `e0f9674a…5309cd`, 527851 bytes,
+  state_hash `de2e8b82234a…` — re-pinned at the P-12 (A) landing (WORD 92
+  (1): 8-bit storage stays sRGB-encoded and every edit converts at the
+  boundary, so the brush leg's colour moved; O-QA review). Was the
+  O-CORE-log stroke-wiring record `2484d11a…82a181` / `71ef71521484…`
   (the pre-stroke 527133-byte reference is retired).
 - `stroke/` — CP-0.3 slice B: 4 assembled-engine stroke goldens (brush
   hard/soft, eraser-over-brush, undo-redo with byte-identity evidence),

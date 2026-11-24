@@ -231,11 +231,13 @@ impl KindImpl for AdjustmentAddKind {
             }
         };
         refuse_all_locked(cx, parent)?;
-        // Fix-round m14: the contract declares NO `name` param
-        // (additionalProperties:false — a `name` key never survives stage
-        // 3), so the layer names after its opKind; localized display
-        // naming is the shell's (§27).
-        let name = op_kind.clone();
+        // §2.6: a layer's name is a default resolved once at creation. The
+        // contract declares NO `name` param (additionalProperties:false), so
+        // the engine gives the stable English default, the same English as
+        // the menu catalog (`i18n/en.json`'s `adjustment.*` keys). The raw op
+        // id was stored before, and it showed in the Layers panel, saved
+        // documents and PSD exports. An op without a table row keeps its id.
+        let name = default_adjustment_name(&op_kind).to_string();
         // Fix-round M7: contract `clipToBelow` (default false, stage-3
         // filled) lands on the new adjustment layer's §2.6 prop block.
         let clip_to_below = cx
@@ -887,6 +889,23 @@ impl KindImpl for LayerRasterizeKind {
     }
 }
 
+/// The English default name of a new adjustment layer (§2.6 "default at
+/// creation"): the menu catalog's English for each registered adjustment,
+/// or the op id itself for an op this table doesn't know.
+pub(crate) fn default_adjustment_name(op_kind: &str) -> &str {
+    match op_kind {
+        "adjustment.brightness_contrast" => "Brightness/Contrast",
+        "adjustment.curves" => "Curves",
+        "adjustment.exposure" => "Exposure",
+        "adjustment.hue_saturation" => "Hue/Saturation",
+        "adjustment.invert" => "Invert",
+        "adjustment.levels" => "Levels",
+        "adjustment.posterize" => "Posterize",
+        "adjustment.threshold" => "Threshold",
+        other => other,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -895,6 +914,29 @@ mod tests {
     use crate::engine::Engine;
     use crate::geom::IRect;
     use serde_json::json;
+
+    /// The default-name table is the menu catalog's English, entry for
+    /// entry: every `adjustment.*` key in `i18n/en.json` names the same
+    /// string, and the table has no op the catalog lacks.
+    #[test]
+    fn adjustment_default_names_are_the_catalog_english() {
+        let cat: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../i18n/en.json")).unwrap();
+        let keys: Vec<(&String, &serde_json::Value)> = cat
+            .as_object()
+            .unwrap()
+            .iter()
+            .filter(|(k, _)| k.starts_with("adjustment.") && k.matches('.').count() == 1)
+            .collect();
+        assert_eq!(keys.len(), 8, "the 8 registered adjustments");
+        for (k, v) in keys {
+            assert_eq!(default_adjustment_name(k), v.as_str().unwrap(), "{k}");
+        }
+        assert_eq!(
+            default_adjustment_name("x.org.example.op"),
+            "x.org.example.op"
+        );
+    }
 
     /// Test-only reference op (the seam's in-crate probe; production
     /// kernels are O-TOOLS').
@@ -1831,7 +1873,7 @@ mod tests {
         .unwrap();
         let node = e.document().unwrap().layer(LayerId::from_uuid(nl)).unwrap();
         assert!(node.clip_to_below(), "M7: clipToBelow applied");
-        assert_eq!(node.name(), "adjustment.invert", "m14: named after opKind");
+        assert_eq!(node.name(), "Invert", "§2.6: the catalog's English default");
         e.undo().unwrap();
         e.redo().unwrap();
         assert!(

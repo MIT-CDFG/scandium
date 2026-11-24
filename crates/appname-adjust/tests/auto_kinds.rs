@@ -78,14 +78,19 @@ fn deselect(e: &mut Engine, n: u32) {
 
 /// Straight (un-premultiplied) display-encoded pixel readback.
 fn encoded_at(e: &Engine, layer: appname_core::LayerId, x: i32, y: i32) -> [f32; 3] {
-    let p = e
+    // P-12 (A): read through the §6.4 storage boundary (u8 storage is sRGB-encoded).
+    let b = e
         .document()
         .unwrap()
         .layer(layer)
         .unwrap()
         .pixels()
-        .unwrap()
-        .read_pixel_f32(IVec2::new(x, y));
+        .unwrap();
+    let p = appname_core::io::png_io::linearize_storage(
+        b.read_pixel_f32(IVec2::new(x, y)),
+        b.kind(),
+        b.premultiplied(),
+    );
     let s = appname_core::io::srgb::unpremul(p);
     [
         appname_core::io::srgb::srgb_encode(s[0]),

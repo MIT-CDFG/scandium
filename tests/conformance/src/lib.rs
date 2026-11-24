@@ -767,9 +767,9 @@ pub mod goldens {
     /// with this revision.
     pub const SELFTEST_DOC_NEW: &str = r#"{"schema":"appname.command.v1","id":"5e1f7e57-0001-4000-8000-000000000001","kind":"doc.new","params":{"width":320,"height":200,"background":"black"}}"#;
     pub const SELFTEST_REFERENCE_SHA256: &str =
-        "1edbe91516a30728b3c2c0598f5084d55a3a3aa6640dfa57be1cedc2aadefa1a";
+        "29de3998a896496541446b1a17a93bf4dfe15697e972c562aca3b53fb74920e0"; // 1.0.3 version stamp (manifest createdWith.version only); was e0f9674a…09cd (P-12 (A))
     pub const SELFTEST_REFERENCE_BYTES: usize = 527851;
-    pub const SELFTEST_STATE_HASH_PREFIX: &str = "71ef71521484";
+    pub const SELFTEST_STATE_HASH_PREFIX: &str = "de2e8b82234a"; // P-12 (A) re-pin (WORD 92 (1)); was 71ef71521484
 
     /// The selftest fixed samples (mirrored: 3 points, pressure 1).
     pub fn selftest_fixed_samples() -> Vec<u8> {
@@ -2422,50 +2422,16 @@ pub mod kind_tail_goldens {
                 .replace("{l2}", &l2);
             engine.apply_bytes(env.as_bytes()).expect(name);
             let baked = export_png_bytes(&engine).unwrap();
-            // WATCHED DIVERGENCE (flagged to O-CORE, checkpoint evidence):
-            // the export path composites in LINEAR premultiplied f32
-            // (§4.4) while the CP-0.3-era stroke/merge tile math runs in
-            // STORAGE encoding (the recorded interim divergence) — so the
-            // bake differs from the pre-merge composite at anti-aliased
-            // edges TODAY. The spec truth (§4: merging never changes
-            // appearance) re-enters with the §5 linear-light unification;
-            // this tripwire fails the workspace the moment the two paths
-            // agree, forcing the golden refresh + tightening to byte
-            // equality via O-QA review.
-            assert_ne!(
+            // §4: merging never changes appearance. P-12 (A) (WORD 92 (1))
+            // made the bake composite in LINEAR premultiplied light, the
+            // same arithmetic as the export, so the watched storage-vs-
+            // linear divergence (max ~0.41 at half-covered saturated edges)
+            // is gone: the tripwire's own instruction, tightened to byte
+            // equality (re-pin for O-QA review).
+            assert_eq!(
                 baked, reference,
-                "{name}: bake now EQUALS the linear composite — the §5 \
-                 unification landed; tighten this golden to byte equality \
-                 via O-QA review"
-            );
-            // and the divergence must stay SMALL (AA-edge-only): measured
-            // max channel delta, bounded
-            let max_delta = {
-                use appname_core::decode_png_to_buffer;
-                let working = engine.document().unwrap().color().working;
-                let (a, wa, ha) = decode_png_to_buffer(&baked, working).unwrap();
-                let (b, wb, hb) = decode_png_to_buffer(&reference, working).unwrap();
-                assert_eq!((wa, ha), (wb, hb));
-                let mut m = 0f32;
-                for y in 0..ha as i32 {
-                    for x in 0..wa as i32 {
-                        let pa = a.read_pixel_f32(appname_core::IVec2::new(x, y));
-                        let pb = b.read_pixel_f32(appname_core::IVec2::new(x, y));
-                        for c in 0..4 {
-                            m = m.max((pa[c] - pb[c]).abs());
-                        }
-                    }
-                }
-                m
-            };
-            // Measured at install: max delta ~0.41 linear — the interim
-            // divergence is LARGE at half-covered saturated edges (this
-            // is why the §5 unification matters), not an AA nuance. The
-            // envelope guards against it growing further.
-            assert!(
-                max_delta < 0.5,
-                "{name}: storage-vs-linear divergence exceeded the \
-                 measured envelope: {max_delta}"
+                "{name}: the bake must equal the pre-merge linear composite, \
+                 byte for byte (§4; P-12 (A))"
             );
             assert!(
                 layer_count(&engine) < pre_layers,
@@ -2481,13 +2447,10 @@ pub mod kind_tail_goldens {
                 meta: format!(
                     "inputs: white 160x120 + stroked L2; then {name} \
                      (fixed ids, tail 0x{tail:x})\n\
-                     evidence: WATCHED DIVERGENCE — bake differs from the \
-                     linear-composite reference at AA edges (storage-vs-\
-                     linear interim, flagged to O-CORE; max channel delta \
-                     {max_delta}, envelope < 0.5 — LARGE at saturated \
-                     half-covered edges); tripwire flips this golden to \
-                     byte equality when the section-5 unification lands; \
-                     layer count {pre_layers} -> fewer; undo restores the \
+                     evidence: the bake EQUALS the pre-merge linear-\
+                     composite reference byte for byte (section 4; the \
+                     section-5 unification landed with P-12 (A)); layer \
+                     count {pre_layers} -> fewer; undo restores the \
                      pre-merge state_hash byte-exactly\n"
                 ),
             });

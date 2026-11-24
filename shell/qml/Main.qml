@@ -393,8 +393,14 @@ ApplicationWindow {
     // Alt+Backspace onto Undo (measured on the offscreen theme), which
     // COLLIDES with the ruled Alt+Delete/Backspace = fill-foreground
     // chord. The table wins — one binding per chord, every theme.
-    Shortcut { sequence: "Ctrl+Z"; onActivated: if (root.rowEnabled("edit.undo")) AppDoc.undo(); else AppDoc.reportUnavailable("edit.undo") }
-    Shortcut { sequences: [StandardKey.Redo]; onActivated: if (root.rowEnabled("edit.redo")) AppDoc.redo(); else AppDoc.reportUnavailable("edit.redo") }
+    // P-16: while a transform or perspective frame is up, Undo and Redo
+    // never reach the document (⌘Z undid the layer's Paste and left the
+    // frame on a deleted layer): the document's pair stands down and an
+    // inert pair takes the chords. Esc is the frame's way back.
+    Shortcut { sequence: "Ctrl+Z"; enabled: !root.canvasSessionOpen; onActivated: if (root.rowEnabled("edit.undo")) AppDoc.undo(); else AppDoc.reportUnavailable("edit.undo") }
+    Shortcut { sequences: [StandardKey.Redo]; enabled: !root.canvasSessionOpen; onActivated: if (root.rowEnabled("edit.redo")) AppDoc.redo(); else AppDoc.reportUnavailable("edit.redo") }
+    Shortcut { sequences: ["Ctrl+Z", StandardKey.Redo]; enabled: root.canvasSessionOpen; onActivated: {} }
+    readonly property bool canvasSessionOpen: canvas.transformActive || canvas.perspectiveActive
     // 14b: the Cut chord (the design table's "menu ✓; chord added") —
     // the menu item's exact door (§26.1 app-side copy + edit.cut).
     Shortcut { sequences: [StandardKey.Cut]; onActivated: if (root.rowEnabled("edit.cut")) AppDoc.cutLayer(root.activeLayerId); else AppDoc.reportUnavailable("edit.cut") }
@@ -856,8 +862,8 @@ ApplicationWindow {
             // its own). The FIRING chords stay the Shortcut objects
             // above (window scope) / the canvas key handler (Delete —
             // canvas scope); `chord` here is display only.
-            ChordMenuItem { text: AppI18n.tr("ui.action.undo"); chord: "Ctrl+Z"; enabled: AppDoc.commandAvailability["edit.undo"].enabled === true; onTriggered: AppDoc.undo() }
-            ChordMenuItem { text: AppI18n.tr("ui.action.redo"); chord: "Ctrl+Shift+Z"; enabled: AppDoc.commandAvailability["edit.redo"].enabled === true; onTriggered: AppDoc.redo() }
+            ChordMenuItem { text: AppI18n.tr("ui.action.undo"); chord: "Ctrl+Z"; enabled: !root.canvasSessionOpen && AppDoc.commandAvailability["edit.undo"].enabled === true; onTriggered: AppDoc.undo() }
+            ChordMenuItem { text: AppI18n.tr("ui.action.redo"); chord: "Ctrl+Shift+Z"; enabled: !root.canvasSessionOpen && AppDoc.commandAvailability["edit.redo"].enabled === true; onTriggered: AppDoc.redo() }
             MenuSeparator {}
             // §26.1 Cut, FLIPPED at ABI 1.4 (growth request 7 granted):
             // app-side Copy — per-layer readback, alpha scaled by the
@@ -1748,6 +1754,8 @@ ApplicationWindow {
                     Layout.preferredHeight: implicitHeight
                 }
                 HistoryPanel {
+                    objectName: "historyPanel"
+                    canvasSessionOpen: root.canvasSessionOpen
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                 }

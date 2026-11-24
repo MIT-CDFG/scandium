@@ -56,7 +56,9 @@ pub use codecs::ora::export_ora_document;
 
 pub use codecs::psd::{import_psd, rejected_report};
 pub use error::{CodecError, IoDirection, IoFailure};
-pub use export::pdf::{write_raster_pdf, PdfExportOptions, PdfImageEncoding};
+pub use export::pdf::{
+    working_profile_icc, write_raster_pdf, PdfExportOptions, PdfImageEncoding, PdfWorkingSpace,
+};
 pub use export::pipeline::{encode_variant, estimate_file_size, export_file, write_atomic};
 pub use export::policy::apply_policy;
 pub use export::preset::{ExportPreset, ProfilePolicy, ResizeSpec};

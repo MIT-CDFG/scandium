@@ -465,3 +465,33 @@ mod tests {
         assert!(layered_arm().to_string().contains("per-layer"));
     }
 }
+
+/// The document's working profile, as the raster export doors need it.
+/// Callers map their own profile store onto this so no caller needs the
+/// colour crate.
+#[derive(Debug, Clone, Copy)]
+pub enum PdfWorkingSpace<'a> {
+    /// Untagged working space: the §5.1 sRGB assumption.
+    Untagged,
+    /// A §5.1 builtin working space.
+    Builtin(BuiltinSpace),
+    /// An embedded ICC working profile.
+    Icc(&'a [u8]),
+}
+
+/// The ONE working-profile → embedded-ICC mapping every raster export uses
+/// (TIFF / JPEG / PNG / WebP, ABI and CLI alike — the export-ICC defect,
+/// 1.0.3 P-14; WATCH-log #1470). `None` means "embed nothing": sRGB and
+/// untagged (readers already assume sRGB, so those exports stay
+/// byte-identical) and a gray builtin (it cannot label RGB bytes). Any
+/// other builtin embeds its synthesized profile; an embedded ICC embeds its
+/// own bytes.
+pub fn working_profile_icc(working: PdfWorkingSpace<'_>) -> Option<Vec<u8>> {
+    match working {
+        PdfWorkingSpace::Untagged => None,
+        PdfWorkingSpace::Builtin(BuiltinSpace::Srgb) => None,
+        PdfWorkingSpace::Builtin(BuiltinSpace::GrayGamma22 | BuiltinSpace::SGray) => None,
+        PdfWorkingSpace::Builtin(s) => Some(icc_synth::builtin_icc_bytes(s)),
+        PdfWorkingSpace::Icc(bytes) => Some(bytes.to_vec()),
+    }
+}

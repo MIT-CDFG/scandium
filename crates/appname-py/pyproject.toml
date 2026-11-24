@@ -7,7 +7,7 @@ build-backend = "maturin"
 
 [project]
 name = "appname-py"
-version = "1.0.2"
+version = "1.0.3"
 description = "Appname trusted-tier Python SDK (spec 25.1) over the C ABI: drive the engine with appname.command.v1 envelopes (headless, no GUI)"
 readme = "README.md"
 requires-python = ">=3.10"

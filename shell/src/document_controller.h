@@ -89,7 +89,10 @@ public:
     bool hasDocument() const { return m_hasDocument; }
     int docWidth() const { return m_docWidth; }
     int docHeight() const { return m_docHeight; }
-    bool canUndo() const { return m_canUndo; }
+    // P-15 (1.0.3; O-INT 10-19 16:26): at the open base of an image opened
+    // as a document there is nothing to undo - "New Document, Paste" is how
+    // the opened image is built, not the user's history.
+    bool canUndo() const { return m_canUndo && !atOpenBase(); }
     bool canRedo() const { return m_canRedo; }
     QVariantList layers() const { return m_layers; }
     QVariantList historyEntries() const { return m_historyEntries; }
@@ -748,6 +751,15 @@ private:
     // change the canvas; one list for applyCommand and undo()/redo().
     static bool needsWholeDocumentRefresh(const QString &kind);
     void refreshWholeDocument();
+    // The Open-history floor (P-15): the opened image's construction steps
+    // are its starting point - rows hidden, Undo stops, no History jump
+    // below it; the title is the image's name until it is saved.
+    void markOpenBase(const QString &path);
+    void clearOpenBase();
+    bool atOpenBase() const { return m_openBaseEntries > 0 && m_journalCursor <= m_openBaseEntries; }
+    int m_openBaseEntries = 0;
+    int m_openBasePosition = 0;
+    QString m_openedName;
     void setStatus(const QString &text);
     // THE ONE REFUSAL DOOR. Every `ui.status.rejected` write in this
     // file goes through here so the status text, the a11y announcement

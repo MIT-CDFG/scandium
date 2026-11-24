@@ -142,7 +142,7 @@ impl TileRgba {
             TileStorage::Uniform { value } => {
                 TileRgba::splat(convert_one(*value, kind, premultiplied))
             }
-            TileStorage::U8(p) => TileRgba::from_unsigned_dense(p),
+            TileStorage::U8(p) => TileRgba::from_unsigned_dense(p, premultiplied),
             TileStorage::F32(p) => TileRgba::from_f32_dense(p, premultiplied),
             // Feature-gated depths (core `depth-u16`) and future variants:
             // per-pixel generic read, identical conversion rule.
@@ -165,17 +165,25 @@ impl TileRgba {
     /// table indexed by the raw byte — bit-exact to the scalar call it
     /// replaced (`LUT[k] ≡ srgb_decode(k.to_f32())` since
     /// `k.to_f32() = k/255`); alpha stays the linear `to_f32` (no TRC).
-    fn from_unsigned_dense(p: &TilePixels<u8>) -> TileRgba {
+    fn from_unsigned_dense(p: &TilePixels<u8>, premultiplied: bool) -> TileRgba {
         use appname_core::Channel;
         let lut = &*SRGB_U8_DECODE;
         let src = p.as_slice();
         let mut px = vec![0.0f32; TILE_SCALARS].into_boxed_slice();
         for (o, s) in px.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
             let a = s[3].to_f32();
-            o[0] = lut[s[0] as usize] * a;
-            o[1] = lut[s[1] as usize] * a;
-            o[2] = lut[s[2] as usize] * a;
-            o[3] = a;
+            if s[3] == 255 || !premultiplied {
+                // Opaque (or straight) storage: the LUT is the exact decode.
+                o[0] = lut[s[0] as usize] * a;
+                o[1] = lut[s[1] as usize] * a;
+                o[2] = lut[s[2] as usize] * a;
+                o[3] = a;
+            } else {
+                // Fractional alpha, premultiplied: core's one definition
+                // (`decode(v / a)·a`, §6.4 / P-12 (A)).
+                let v = [s[0].to_f32(), s[1].to_f32(), s[2].to_f32(), a];
+                o.copy_from_slice(&convert_one(v, ChannelKind::U8, true));
+            }
         }
         TileRgba { px }
     }
@@ -228,30 +236,10 @@ impl core::fmt::Debug for TileRgba {
 /// the 256-entry table covers only the u8 domain (MAJOR-3a scope).
 #[inline]
 pub(crate) fn convert_one(v: [f32; 4], kind: ChannelKind, premultiplied: bool) -> [f32; 4] {
-    if kind == ChannelKind::U8 {
-        let lut = &*SRGB_U8_DECODE;
-        let a = v[3];
-        let idx = |c: f32| (((c * 255.0).round()) as usize).min(255);
-        [
-            lut[idx(v[0])] * a,
-            lut[idx(v[1])] * a,
-            lut[idx(v[2])] * a,
-            a,
-        ]
-    } else if kind.is_unsigned_normalized() {
-        let a = v[3];
-        [
-            srgb_decode(v[0]) * a,
-            srgb_decode(v[1]) * a,
-            srgb_decode(v[2]) * a,
-            a,
-        ]
-    } else if premultiplied {
-        v
-    } else {
-        let a = v[3];
-        [v[0] * a, v[1] * a, v[2] * a, a]
-    }
+    // The ONE §6.4 storage boundary (P-12 (A)): core's definition, so the
+    // render compositor and the reference export read identical working
+    // values from identical storage by construction.
+    appname_core::io::png_io::linearize_storage(v, kind, premultiplied)
 }
 
 #[cfg(test)]
@@ -310,8 +298,12 @@ mod tests {
         };
         let t = TileRgba::from_storage(&u8v, ChannelKind::U8, true);
         let got = t.get(128, 200);
-        assert_eq!(got[0], srgb_decode(1.0) * half);
-        assert_eq!(got[1], srgb_decode(mid) * half);
+        // P-12 (A), §6.4: premultiplied u8 holds encode(straight)·a, so
+        // linear = decode(v / a)·a (v / a clamps at 1 — `v > a` encodes
+        // nothing at u8, the validator's rule).
+        let dec = |v: f32| srgb_decode((v / half).min(1.0)) * half;
+        assert_eq!(got[0], dec(1.0));
+        assert_eq!(got[1], dec(mid));
         assert_eq!(got[2], 0.0);
         assert_eq!(got[3], half);
     }
@@ -341,9 +333,10 @@ mod tests {
     }
 
     /// MAJOR-3a byte recovery, exhaustive: for every canonical u8 value
-    /// `v = k/255` (the §2.3 Uniform invariant), the LUT-routed
-    /// `convert_one` is bit-identical to the pre-LUT scalar formula
-    /// `srgb_decode(v)·a`, across alphas 0 / fractional / 1.
+    /// `v = k/255` (the §2.3 Uniform invariant), `convert_one` is
+    /// bit-identical to §6.4's premultiplied-u8 definition (P-12 (A)):
+    /// `srgb_decode(v)·a` at `a = 1` (the LUT path), `decode(v / a)·a` at a
+    /// fractional alpha, 0 at `a = 0` — across alphas 0 / fractional / 1.
     #[test]
     fn convert_one_u8_lut_matches_scalar_for_all_canonical_bytes() {
         use appname_core::Channel;
@@ -351,7 +344,13 @@ mod tests {
             let v = (k as u8).to_f32(); // exactly k/255 — the canonical value
             for a in [0.0f32, 0.5, 128.0 / 255.0, 1.0] {
                 let got = super::convert_one([v, v, v, a], ChannelKind::U8, true);
-                let want = srgb_decode(v) * a;
+                let want = if a <= 0.0 {
+                    0.0
+                } else if a >= 1.0 {
+                    srgb_decode(v) * a
+                } else {
+                    srgb_decode((v / a).clamp(0.0, 1.0)) * a
+                };
                 for (c, &g) in got.iter().enumerate().take(3) {
                     assert_eq!(
                         g.to_bits(),

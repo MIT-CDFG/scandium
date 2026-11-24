@@ -19,7 +19,17 @@ Dialog {
     anchors.centerIn: parent
     padding: 12
     property string errorText: ""
-    onOpened: errorText = ""
+    // 1.0.3 (O-UI's law-(l) sweep 10-20): converting to the depth the
+    // document already has changed nothing yet recorded a step. The dialog
+    // opens on the first live depth that differs, and Apply waits for one.
+    onOpened: {
+        errorText = "";
+        for (let i = 0; i < depths.length; ++i)
+            if (depths[i].live && depths[i].to !== AppDoc.docDepth) {
+                depth.currentIndex = i;
+                break;
+            }
+    }
 
     readonly property var depths: [
         // 1.0 final (corrigendum (l)): 16-bit integer and 16-bit float are
@@ -49,7 +59,9 @@ Dialog {
                 }
             }
         }
-        Switch { id: dither; text: AppI18n.tr("ui.dialog.depth.dither"); checked: true }
+        // 1.0.3 (law (l), O-WATCH #1538): the Dither switch did nothing (the
+        // engine ignores the flag; exports were byte-identical), so it is
+        // removed; the command says what the engine does: no dither.
         // Static caption: disabled entries get no hover events (R7).
         Label {
             text: AppI18n.tr("ui.panel.layers.milestone_tooltip",
@@ -70,12 +82,14 @@ Dialog {
             Layout.alignment: Qt.AlignRight
             Button { text: AppI18n.tr("ui.dialog.cancel"); onClicked: root.close() }
             Button {
+                objectName: "depthApply"
                 text: AppI18n.tr("ui.dialog.apply")
                 enabled: AppDoc.hasDocument && root.depths[depth.currentIndex].live
+                         && root.depths[depth.currentIndex].to !== AppDoc.docDepth
                 onClicked: {
                     const r = AppDoc.applyCommand("doc.depth_convert", {}, {
                         to: root.depths[depth.currentIndex].to,
-                        dither: dither.checked
+                        dither: false
                     }, "");
                     if (r.ok) root.close(); else root.errorText = r.code + ": " + r.message;
                 }

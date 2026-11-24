@@ -226,33 +226,46 @@ fn merge_onto(
         let mut plane = vec![[0.0f32; 4]; TILE * TILE];
         let mut changed = false;
         let mut i = 0;
+        // P-12 (A): the merge composites in LINEAR premultiplied light —
+        // each participant decoded from its own storage form, the receiver
+        // encoded once on write (§6.4's one boundary) — so a flatten equals
+        // the display composite at every alpha, not only at a ∈ {0, 1}.
+        let lin = |v, buf: &crate::buffer::Buffer| {
+            crate::io::png_io::linearize_storage(v, buf.kind(), buf.premultiplied())
+        };
         for y in rect.min.y..rect.max.y {
             for x in rect.min.x..rect.max.x {
                 let p = IVec2::new(x, y);
-                let mut out = dst_snap.read_pixel_f32(p);
+                let raw = dst_snap.read_pixel_f32(p);
+                let mut out = raw;
                 if span.contains(p) {
+                    let before = lin(raw, &dst_snap);
+                    let mut acc = before;
                     for (k, (id, snap, alpha_scale)) in snaps.iter().enumerate() {
                         if !visible[k] {
                             continue;
                         }
-                        let src = snap.read_pixel_f32(p);
-                        // ONE storage-space source-over, shared verbatim
-                        // with the §45.2/§13.3 sampling composite
-                        // (`engine::sampling`) so "sample all layers" and
-                        // "flatten, then sample" cannot drift apart. The
-                        // extraction is bit-identical: same expression,
-                        // same `alpha_scale`-then-`coverage` multiply
-                        // order (f32 multiplication is not associative),
-                        // same `a <= 0` skip.
-                        out = crate::engine::sampling::source_over_storage(
-                            out,
+                        let src = lin(snap.read_pixel_f32(p), snap);
+                        // ONE source-over, shared verbatim with the
+                        // §45.2/§13.3 sampling composite (`engine::sampling`)
+                        // so "sample all layers" and "flatten, then sample"
+                        // cannot drift apart: same expression, same
+                        // `alpha_scale`-then-`coverage` order, same `a <= 0`
+                        // skip — now over linear working values (P-12 (A)).
+                        acc = crate::engine::sampling::source_over_storage(
+                            acc,
                             src,
                             *alpha_scale,
                             mask_coverage(cx, *id, p),
                         );
                     }
-                    if out != dst_snap.read_pixel_f32(p) {
+                    if acc != before {
                         changed = true;
+                        out = crate::io::png_io::storage_from_linear(
+                            acc,
+                            dst_snap.kind(),
+                            dst_snap.premultiplied(),
+                        );
                     }
                 }
                 plane[i] = out;

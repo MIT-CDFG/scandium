@@ -760,8 +760,12 @@ mod tests {
         ))
         .unwrap();
         let got = e.state_hash().to_hex();
+        // Re-pinned at the P-12 (A) landing (WORD 92 (1), O-ENGINE review):
+        // the u8 brush now paints in linear light and encodes at the
+        // boundary, so the canonical stroke's stored bytes moved. Was
+        // 767b1544…aaf2d.
         const FROZEN_STATE: &str =
-            "767b1544433c454ea2a70c324e10f6ba0e6f88fbfe51d6eb342cc17f8c2aaf2d";
+            "d95328b861f9103892aa43ebe49059de71e82da24275eb079bd1e776db731239";
         assert_eq!(
             got, FROZEN_STATE,
             "canonical stroke-script state hash moved"
@@ -1956,10 +1960,18 @@ fn read_layer_plane(
     if rect.is_empty() {
         return Ok((None, rect, unsigned));
     }
+    // P-12 (A): the plane is LINEAR premultiplied (§18.2 resamples in
+    // linear light); `install_plane` encodes it back (§6.4's one boundary).
+    let (skind, spm) = (buf.kind(), buf.premultiplied());
     let mut plane = Plane::new(rect);
     for y in rect.min.y..rect.max.y {
         for x in rect.min.x..rect.max.x {
-            plane.set(x, y, buf.read_pixel_f32(appname_core::IVec2::new(x, y)));
+            let v = buf.read_pixel_f32(appname_core::IVec2::new(x, y));
+            plane.set(
+                x,
+                y,
+                appname_core::io::png_io::linearize_storage(v, skind, spm),
+            );
         }
     }
     Ok((Some(plane), rect, unsigned))
@@ -1977,6 +1989,16 @@ fn install_plane(
     unsigned: bool,
 ) -> Result<KindOutcome, EngineError> {
     use appname_core::{TileCoord, TILE, TILE_I32};
+    // P-12 (A): `out` is LINEAR premultiplied (from `read_layer_plane`);
+    // encode each pixel into the buffer's storage form after the clamps.
+    let (skind, spm) = {
+        let b = cx
+            .document()
+            .layer(layer)
+            .and_then(|n| n.pixels())
+            .ok_or_else(|| EngineError::bad_target("raster target vanished mid-apply"))?;
+        (b.kind(), b.premultiplied())
+    };
     let union = out.rect.union(&old_rect);
     for (tx, ty) in union.tiles(TILE_I32) {
         let coord = TileCoord::new(0, tx, ty);
@@ -1997,7 +2019,7 @@ fn install_plane(
                     // Defensive: f32 premul allows HDR but colors under
                     // a = 0 were zeroed above; nothing else to enforce.
                 }
-                pixels[i] = v;
+                pixels[i] = appname_core::io::png_io::storage_from_linear(v, skind, spm);
                 i += 1;
             }
         }
@@ -3590,8 +3612,9 @@ fn decode_color_object(color: &serde_json::Map<String, Value>) -> Result<[f32; 3
 /// flood weight is a function of `p`; the non-flood paths ignore it —
 /// behavior-identical to the core helper otherwise).
 /// Selection-gated per-pixel edit over `region` through the recorder tile
-/// doors: `f(p, dst, cov)` maps each in-region pixel (premultiplied
-/// storage-normalized f32) to its new value, with `cov` the §13.1
+/// doors: `f(p, dst, cov)` maps each in-region pixel (LINEAR premultiplied
+/// working f32 — P-12 (A): this loop decodes storage in and encodes the
+/// result out, §6.4's one definition) to its new value, with `cov` the §13.1
 /// selection coverage at `p` (1.0 when no selection is active). Only tiles
 /// whose pixels actually changed are installed (§40.1 empty-delta
 /// discipline). `pub` since the CP-0.7 auto/filter bake slice: the
@@ -3626,6 +3649,11 @@ pub fn edit_region_at(
                 .expect("resolved raster target");
             let sel = doc.selection();
             let sel_active = sel.active();
+            // P-12 (A): the closure computes in LINEAR premultiplied light;
+            // this loop is the storage boundary (decode in, encode out,
+            // §6.4's one definition). A pixel the closure leaves equal keeps
+            // its original storage bytes. f32 storage: identity both ways.
+            let (skind, spm) = (buf.kind(), buf.premultiplied());
             let mut i = 0;
             for y in rect.min.y..rect.max.y {
                 for x in rect.min.x..rect.max.x {
@@ -3637,11 +3665,14 @@ pub fn edit_region_at(
                         } else {
                             1.0
                         };
-                        let v = f(p, dst, cov);
-                        if v != dst {
+                        let lin = appname_core::io::png_io::linearize_storage(dst, skind, spm);
+                        let v = f(p, lin, cov);
+                        if v != lin {
                             tile_changed = tile_changed.union(&IRect::new(x, y, x + 1, y + 1));
+                            appname_core::io::png_io::storage_from_linear(v, skind, spm)
+                        } else {
+                            dst
                         }
-                        v
                     } else {
                         dst
                     };
@@ -4254,8 +4285,45 @@ impl KindImpl for DocResizeKind {
                     (r.max.y as f64 * sy).ceil() as i32,
                 )
             };
-            map_all_surfaces(cx, &|src, _class| {
-                resize_plane_global(src, scale_rect(src.rect), sx, sy, kernel, EdgePolicy::Clamp)
+            map_all_surfaces(cx, &|src, class| {
+                if class != SurfaceClass::LayerUnsigned {
+                    return resize_plane_global(
+                        src,
+                        scale_rect(src.rect),
+                        sx,
+                        sy,
+                        kernel,
+                        EdgePolicy::Clamp,
+                    );
+                }
+                // P-12 (A): §18.2 resamples in LINEAR premultiplied light,
+                // so integer-storage layers decode → resize → encode
+                // through §6.4's one boundary (u8 and u16 share the
+                // unsigned arm; layer buffers are premultiplied). Rotate /
+                // crop / trim are permutations and stay byte-exact.
+                let k = ChannelKind::U16;
+                let mut lin = src.clone();
+                lin.px
+                    .iter_mut()
+                    .for_each(|v| *v = appname_core::io::png_io::linearize_storage(*v, k, true));
+                let mut out = resize_plane_global(
+                    &lin,
+                    scale_rect(src.rect),
+                    sx,
+                    sy,
+                    kernel,
+                    EdgePolicy::Clamp,
+                );
+                out.px.iter_mut().for_each(|v| {
+                    let c = [
+                        v[0].max(0.0),
+                        v[1].max(0.0),
+                        v[2].max(0.0),
+                        v[3].clamp(0.0, 1.0),
+                    ];
+                    *v = appname_core::io::png_io::storage_from_linear(c, k, true);
+                });
+                out
             })?;
         }
         // §19.3: PPI without resampling never touches pixels; geometry
@@ -4571,42 +4639,61 @@ impl KindImpl for DocTrimKind {
                     .unwrap_or(false)
             })
             .collect();
-        let kept =
-            match (spec.basis, layers.len()) {
-                (_, 0) => None, // no raster content: everything "matches"
-                (TrimBasis::Transparent, _) => {
-                    struct MaxAlpha<'a>(Vec<&'a appname_core::Buffer>);
-                    impl TrimSource for MaxAlpha<'_> {
-                        fn read(&self, p: IVec2) -> [f32; 4] {
-                            // Composite alpha is zero iff every layer's alpha is
-                            // zero — exact for the t = 0 wire (module pin).
-                            let a = self
-                                .0
-                                .iter()
-                                .map(|b| b.read_pixel_f32(p)[3])
-                                .fold(0.0f32, f32::max);
-                            [0.0, 0.0, 0.0, a]
-                        }
-                    }
-                    let src = MaxAlpha(
-                        layers
+        let kept = match (spec.basis, layers.len()) {
+            (_, 0) => None, // no raster content: everything "matches"
+            (TrimBasis::Transparent, _) => {
+                struct MaxAlpha<'a>(Vec<&'a appname_core::Buffer>);
+                impl TrimSource for MaxAlpha<'_> {
+                    fn read(&self, p: IVec2) -> [f32; 4] {
+                        // Composite alpha is zero iff every layer's alpha is
+                        // zero — exact for the t = 0 wire (module pin).
+                        let a = self
+                            .0
                             .iter()
-                            .map(|id| doc.layer(*id).unwrap().pixels().unwrap())
-                            .collect(),
-                    );
-                    trim_rect(&src, canvas, &spec, false)
+                            .map(|b| b.read_pixel_f32(p)[3])
+                            .fold(0.0f32, f32::max);
+                        [0.0, 0.0, 0.0, a]
+                    }
                 }
-                (_, 1) => {
-                    let buf = doc.layer(layers[0]).unwrap().pixels().unwrap();
-                    trim_rect(buf, canvas, &spec, buf.premultiplied())
+                let src = MaxAlpha(
+                    layers
+                        .iter()
+                        .map(|id| doc.layer(*id).unwrap().pixels().unwrap())
+                        .collect(),
+                );
+                trim_rect(&src, canvas, &spec, false)
+            }
+            (_, 1) => {
+                let buf = doc.layer(layers[0]).unwrap().pixels().unwrap();
+                trim_rect(buf, canvas, &spec, buf.premultiplied())
+            }
+            _ => {
+                // A colour basis over several raster layers reads the
+                // §4.6 flattened composite — the export's own path
+                // (`KindContext::composite_linear`), linear
+                // premultiplied. At the wire's t = 0 "equal to the
+                // corner" is the same predicate in linear as in
+                // storage (the decode is monotonic).
+                struct CompositePlane {
+                    canvas: appname_core::IRect,
+                    px: Vec<f32>,
                 }
-                _ => return Err(EngineError::new(
-                    ErrorCode::NotImplemented,
-                    "color-basis trim over multi-layer documents needs the flattened composite \
-                     (§4.6; render-lane handoff) — the transparent basis and single-raster-layer \
-                     documents are live",
-                )),
-            };
+                impl TrimSource for CompositePlane {
+                    fn read(&self, p: IVec2) -> [f32; 4] {
+                        let w = self.canvas.width() as usize;
+                        let i = ((p.y - self.canvas.min.y) as usize * w
+                            + (p.x - self.canvas.min.x) as usize)
+                            * 4;
+                        [self.px[i], self.px[i + 1], self.px[i + 2], self.px[i + 3]]
+                    }
+                }
+                let src = CompositePlane {
+                    canvas,
+                    px: cx.composite_linear(canvas)?,
+                };
+                trim_rect(&src, canvas, &spec, true)
+            }
+        };
         match kept {
             None => Ok(KindOutcome::default()), // nothing left → §40.1 no-op
             Some(r) if r == canvas => Ok(KindOutcome::default()), // nothing to trim
@@ -5200,6 +5287,124 @@ mod doc_geometry_tests {
             g3.x < 64,
             "white border trimmed by the corner-color basis: {g3:?}"
         );
+    }
+
+    /// [`engine_with_doc`] over the core kinds too (`layer.add`, `fill`).
+    fn full_engine_with_doc(background: &str) -> (Engine, appname_core::LayerId) {
+        let mut e = appname_core::engine::kinds::register(wave3()).build();
+        e.apply_json(
+            &json!({
+                "schema": "appname.command.v1",
+                "id": "ab000000-0000-4000-8000-000000000001",
+                "kind": "doc.new",
+                "params": {"width": 64, "height": 48, "background": background},
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let layer = e.document().unwrap().z_order_walk()[0];
+        (e, layer)
+    }
+
+    /// Paint an opaque red block over `rect` on `layer` (rect selection +
+    /// colour fill, then deselect). Sequence ids start at `n`.
+    fn fill_block(e: &mut Engine, n: u32, layer: appname_core::LayerId, rect: [i32; 4]) {
+        e.apply_json(&env(
+            n,
+            "selection.set",
+            json!({"source": "rect",
+                   "rect": {"x": rect[0], "y": rect[1], "w": rect[2], "h": rect[3]},
+                   "antialias": false}),
+        ))
+        .unwrap();
+        e.apply_json(
+            &json!({
+                "schema": "appname.command.v1",
+                "id": format!("ab000000-0000-4000-8000-0001{:08x}", n + 1),
+                "kind": "fill",
+                "target": {"layerId": layer.as_uuid().to_string()},
+                "params": {"content": "color",
+                           "color": {"model": "rgb", "comps": [0.8, 0.15, 0.15, 1.0]},
+                           "antialias": false},
+            })
+            .to_string(),
+        )
+        .unwrap();
+        e.apply_json(&env(n + 2, "selection.none", json!({})))
+            .unwrap();
+    }
+
+    /// O-INT 10-20 12:57 (Trim (i)): a COLOUR basis over a multi-layer
+    /// document (an opened image is Background + Pasted) reads the §4.6
+    /// flattened composite instead of refusing, and trims to exactly the
+    /// rect its flattened single-layer twin trims to — both corner bases,
+    /// per-edge toggles, undo and replay.
+    #[test]
+    fn color_trim_over_layers_reads_the_composite() {
+        const BLOCK: [i32; 4] = [10, 6, 30, 20];
+        let cases = [
+            json!({"basis": "top_left_color"}),
+            json!({"basis": "bottom_right_color"}),
+            json!({"basis": "top_left_color", "left": false, "bottom": false}),
+        ];
+        for (i, params) in cases.iter().enumerate() {
+            // Two layers: white Background, the block on a raster layer above.
+            let (mut e, _bg) = full_engine_with_doc("white");
+            let upper = appname_core::LayerId::from_uuid(
+                uuid::Uuid::parse_str("ab000000-0000-4000-8000-0000000000aa").unwrap(),
+            );
+            e.apply_json(&env(
+                40,
+                "layer.add",
+                json!({"kind": "raster", "newLayerId": upper.as_uuid().to_string()}),
+            ))
+            .unwrap();
+            fill_block(&mut e, 41, upper, BLOCK);
+            // The flattened twin: the same block on the one Background layer.
+            let (mut twin, tl) = full_engine_with_doc("white");
+            fill_block(&mut twin, 41, tl, BLOCK);
+
+            let before = e.state_hash();
+            e.apply_json(&env(50, "doc.trim", params.clone()))
+                .unwrap_or_else(|err| panic!("case {i}: {params} refused: {err:?}"));
+            twin.apply_json(&env(50, "doc.trim", params.clone()))
+                .unwrap();
+            let g = *e.document().unwrap().geometry();
+            assert_eq!(
+                g.canvas_size,
+                twin.document().unwrap().geometry().canvas_size,
+                "case {i}: {params} trims like its flattened twin"
+            );
+            assert_ne!(g.canvas_size, IVec2::new(64, 48), "case {i}: it trimmed");
+            if i < 2 {
+                assert_eq!(g.canvas_size, IVec2::new(BLOCK[2], BLOCK[3]), "case {i}");
+                let c = px(&e, upper, 0, 0);
+                assert!(
+                    // main stores the fill pre-P-12 (KI 33): 0.8 red reads 0.604.
+                    c[0] > 0.5 && c[1] < 0.2,
+                    "case {i}: block at the origin: {c:?}"
+                );
+            }
+            e.undo().unwrap();
+            assert_eq!(e.state_hash(), before, "case {i}: undo is exact");
+            e.redo().unwrap();
+            let replayed = e.replay_assembled(e.journal()).unwrap();
+            assert_eq!(replayed.state_hash(), e.state_hash(), "case {i}: replay");
+        }
+        // Nothing to trim (uniform composite) → the §40.1 no-op push.
+        let (mut e, _bg) = full_engine_with_doc("white");
+        e.apply_json(&env(
+            40,
+            "layer.add",
+            json!({"kind": "raster", "newLayerId": "ab000000-0000-4000-8000-0000000000ab"}),
+        ))
+        .unwrap();
+        let before = e.state_hash();
+        let r = e
+            .apply_json(&env(50, "doc.trim", json!({"basis": "top_left_color"})))
+            .unwrap();
+        assert!(r.dirty.is_empty());
+        assert_eq!(e.state_hash(), before);
     }
 
     #[test]

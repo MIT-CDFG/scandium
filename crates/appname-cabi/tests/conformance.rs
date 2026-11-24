@@ -5174,3 +5174,56 @@ fn parametric_shape_text_serve_across_the_full_document_state_matrix() {
         }
     }
 }
+
+/// The export-ICC defect (1.0.3 P-14; WATCH-log #1470): a document in a
+/// builtin non-sRGB working space (here Display P3) embeds ITS profile in
+/// every raster export — TIFF and JPEG carry the synthesized P3 profile
+/// (ICC signature + its "Display P3" description), PNG an iCCP chunk —
+/// while an sRGB document embeds nothing, exactly as before.
+#[test]
+fn raster_exports_embed_the_working_profile() {
+    let doc = init_doc();
+    let dir = scratch("export-icc");
+    let has = |b: &[u8], n: &[u8]| b.windows(n.len()).any(|w| w == n);
+    let get = |name: &str, format: &str| {
+        let path = dir.join(name);
+        let (st, e) = export(doc, &path, format, None);
+        assert_eq!(st, AppnameStatus::AppnameOk, "{format}: {e:?}");
+        std::fs::read(&path).unwrap()
+    };
+    // sRGB: nothing embedded (unchanged).
+    assert!(
+        !has(&get("s.png", "png"), b"iCCP"),
+        "an sRGB PNG embeds no profile"
+    );
+    assert!(
+        !has(&get("s.tif", "tiff"), b"acsp"),
+        "an sRGB TIFF embeds no profile"
+    );
+    // Display P3: its profile in every format.
+    apply_ok(
+        doc,
+        cmd(
+            "0f0301",
+            "doc.assign_profile",
+            None,
+            json!({"profile": PROFILE_DISPLAY_P3}),
+        ),
+    );
+    let p3_desc: Vec<u8> = "Display P3"
+        .encode_utf16()
+        .flat_map(|u| u.to_be_bytes())
+        .collect();
+    for (name, format) in [("p.tif", "tiff"), ("p.jpg", "jpeg")] {
+        let bytes = get(name, format);
+        assert!(
+            has(&bytes, b"acsp") && has(&bytes, &p3_desc),
+            "the {format} carries the P3 profile"
+        );
+    }
+    assert!(
+        has(&get("p.png", "png"), b"iCCP"),
+        "the PNG carries an iCCP profile chunk"
+    );
+    close(doc);
+}

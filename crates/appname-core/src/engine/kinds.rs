@@ -278,7 +278,8 @@ fn decode_color_object(color: &serde_json::Map<String, Value>) -> Result<[f32; 3
 /// Apply a per-pixel edit over `region` on a raster layer through the
 /// recorder-coupled doors. For each touched tile: read the backdrop plane
 /// and per-pixel selection coverage (inactive selection ⇒ 1.0), map pixels
-/// inside the region, and install the plane back ONLY when something
+/// inside the region (in LINEAR premultiplied light — P-12 (A) — decoded
+/// from and encoded back to storage here), and install the plane back ONLY when something
 /// changed. Returns the union rect of changed pixels (empty ⇒ the §40.1
 /// empty-DeltaSet push).
 fn edit_region(
@@ -309,6 +310,10 @@ fn edit_region(
                 .expect("resolved raster target");
             let sel = doc.selection();
             let sel_active = sel.active();
+            // P-12 (A): `f` computes in LINEAR premultiplied light; this
+            // loop is the storage boundary (§6.4's one definition). An
+            // unchanged pixel keeps its storage bytes.
+            let (skind, spm) = (buf.kind(), buf.premultiplied());
             let mut i = 0;
             for y in rect.min.y..rect.max.y {
                 for x in rect.min.x..rect.max.x {
@@ -320,11 +325,14 @@ fn edit_region(
                         } else {
                             1.0
                         };
-                        let v = f(dst, cov);
-                        if v != dst {
+                        let lin = crate::io::png_io::linearize_storage(dst, skind, spm);
+                        let v = f(lin, cov);
+                        if v != lin {
                             tile_changed = tile_changed.union(&IRect::new(x, y, x + 1, y + 1));
+                            crate::io::png_io::storage_from_linear(v, skind, spm)
+                        } else {
+                            dst
                         }
-                        v
                     } else {
                         dst
                     };
@@ -1616,14 +1624,20 @@ mod tests {
         env(n, "fill", Some(layer), params)
     }
 
+    /// LINEAR premultiplied working value. // P-12 (A): read through the §6.4 storage boundary (u8 storage is sRGB-encoded).
     fn px(e: &Engine, layer: LayerId, x: i32, y: i32) -> [f32; 4] {
-        e.document()
+        let b = e
+            .document()
             .unwrap()
             .layer(layer)
             .unwrap()
             .pixels()
-            .unwrap()
-            .read_pixel_f32(IVec2::new(x, y))
+            .unwrap();
+        crate::io::png_io::linearize_storage(
+            b.read_pixel_f32(IVec2::new(x, y)),
+            b.kind(),
+            b.premultiplied(),
+        )
     }
 
     /// Set a uniform-coverage selection through the test door (selection.set

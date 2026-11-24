@@ -143,40 +143,83 @@ fn layer_pixel_linear(buf: &Buffer, p: IVec2) -> [f32; 4] {
 /// `premultiplied` are the owning buffer's, hoisted per layer by the
 /// tile-major caller (out of the pixel loop) and read inline by the
 /// reference caller.
+/// [`linearize`] for callers outside the composite (§13.3 color range's
+/// single-layer source): one storage pixel → linear premultiplied, by the
+/// SAME arms the composite uses, so the two can never disagree.
+pub fn linearize_storage(v: [f32; 4], kind: ChannelKind, premultiplied: bool) -> [f32; 4] {
+    linearize(v, kind, premultiplied)
+}
+
+/// The §6.4 storage boundary, the ONE definition every reader and writer
+/// shares (P-12 option (A), O-INT ruling 2026-10-19 09:56):
+///
+/// * **f32** storage is LINEAR: premultiplied passes through; straight
+///   multiplies by alpha.
+/// * **u8 / u16** storage is the working space's sRGB-ENCODED form.
+///   *Straight* storage holds `encode(c)` + alpha, so `linear =
+///   decode(v)·a`. *Premultiplied* storage holds `encode(straight)·a`
+///   (encode, then premultiply — the only reading under which §6.4's
+///   `rgb ≤ a` validator and the transfer curve agree), so `linear =
+///   decode(v / a)·a`, with `a = 0 ⇒ 0`.
+///
+/// At `a ∈ {0, 1}` the two u8 forms coincide (and match the MAJOR-3 LUT,
+/// kept for those pixels so the opaque fast path is unchanged).
+/// [`storage_from_linear`] is the exact inverse.
 #[inline]
 fn linearize(v: [f32; 4], kind: ChannelKind, premultiplied: bool) -> [f32; 4] {
+    let a = v[3];
     match kind {
         ChannelKind::F32 => {
-            // Wave-2 arbitration 3 fix (render's verified conversion
-            // semantics, `from_f32_dense`): premultiplied f32 passes
-            // through; STRAIGHT f32 multiplies by alpha (§6.4
-            // straight→working row) — the flag was previously ignored.
             if premultiplied {
                 v
             } else {
-                let a = v[3];
                 [v[0] * a, v[1] * a, v[2] * a, a]
             }
         }
-        ChannelKind::U8 => {
-            // Interim u8 convention ([`super::srgb`], render's
-            // `from_unsigned_dense`): sRGB-encoded components + alpha;
-            // decode via the MAJOR-3 LUT (the stored normalized value is
-            // exactly b/255, so the byte recovery is lossless), then
-            // premultiply in linear (§6.4 straight→working).
-            let a = v[3];
-            let d = |c: f32| srgb_decode_u8((c * 255.0).round() as u8);
+        _ => {
+            if a <= 0.0 {
+                return [0.0, 0.0, 0.0, if premultiplied { 0.0 } else { a }];
+            }
+            let opaque = a >= 1.0;
+            let d = |c: f32| -> f32 {
+                if kind == ChannelKind::U8 && (opaque || !premultiplied) {
+                    // The stored normalized value is exactly b/255, so the
+                    // byte recovery is lossless (MAJOR-3 LUT).
+                    srgb_decode_u8((c * 255.0).round() as u8)
+                } else if premultiplied {
+                    srgb_decode((c / a).clamp(0.0, 1.0))
+                } else {
+                    srgb_decode(c)
+                }
+            };
             [d(v[0]) * a, d(v[1]) * a, d(v[2]) * a, a]
         }
+    }
+}
+
+/// The exact inverse of [`linearize_storage`]: a LINEAR premultiplied
+/// working value → the buffer's storage form (see [`linearize`] for the
+/// one definition). Every kind that computes in linear light and writes
+/// storage goes through here, so `linearize(storage_from_linear(x)) == x`
+/// up to the storage quantization.
+pub fn storage_from_linear(v: [f32; 4], kind: ChannelKind, premultiplied: bool) -> [f32; 4] {
+    let a = v[3];
+    let straight = |c: f32| if a > 0.0 { c / a } else { 0.0 };
+    match kind {
+        ChannelKind::F32 => {
+            if premultiplied {
+                v
+            } else {
+                [straight(v[0]), straight(v[1]), straight(v[2]), a]
+            }
+        }
         _ => {
-            // Feature-gated u16: scalar decode, same rule.
-            let a = v[3];
-            [
-                srgb_decode(v[0]) * a,
-                srgb_decode(v[1]) * a,
-                srgb_decode(v[2]) * a,
-                a,
-            ]
+            let e = |c: f32| srgb_encode(straight(c).clamp(0.0, 1.0));
+            if premultiplied {
+                [e(v[0]) * a, e(v[1]) * a, e(v[2]) * a, a]
+            } else {
+                [e(v[0]), e(v[1]), e(v[2]), a]
+            }
         }
     }
 }
@@ -1455,17 +1498,34 @@ pub fn composite_plane_f32(engine: &Engine) -> Result<(u32, u32, Vec<f32>), Engi
     // else the full canvas (crop-free exports stay byte-identical).
     let frame = doc.geometry().image_rect();
     let (w, h) = (frame.width() as u32, frame.height() as u32);
+    let a = engine.assembly();
+    let plane = composite_frame_linear(
+        doc,
+        a.ops(),
+        a.text.as_ref(),
+        a.vector.as_ref(),
+        a.fill_convert,
+        a.blend_kernels,
+        frame,
+    )?;
+    Ok((w, h, plane))
+}
 
-    let plane = if has_visible_parametric_content(doc) {
-        parametric_composite_plane(
-            doc,
-            engine.assembly().ops(),
-            engine.assembly().text.as_ref(),
-            engine.assembly().vector.as_ref(),
-            engine.assembly().fill_convert,
-            engine.assembly().blend_kernels,
-            frame,
-        )?
+/// The export compositing truth over any `frame` (linear premultiplied,
+/// row-major `w·h·4`): [`composite_plane_f32`]'s body, framed by the
+/// caller. `doc.trim`'s colour bases read the canvas here, so a trim
+/// matches what an export shows. The caller has checked the colour mode.
+pub(crate) fn composite_frame_linear(
+    doc: &crate::graph::document::Document,
+    ops: &crate::engine::op_impl::OpAssembly,
+    text: Option<&std::sync::Arc<dyn crate::engine::text_ops::TextLayout>>,
+    vector: Option<&std::sync::Arc<dyn crate::engine::vector_ops::VectorGeometry>>,
+    fill_convert: Option<crate::engine::kind_impl::FillConvertRouting>,
+    blend_kernels: Option<crate::engine::kind_impl::BlendKernelRouting>,
+    frame: crate::geom::IRect,
+) -> Result<Vec<f32>, EngineError> {
+    Ok(if has_visible_parametric_content(doc) {
+        parametric_composite_plane(doc, ops, text, vector, fill_convert, blend_kernels, frame)?
     } else {
         // §11.2 (REPLACES aud-replay F2's uniform-refusal stopgap):
         // serve raster LEAF masks on the reference raster walk, FEATHERED
@@ -1491,8 +1551,7 @@ pub fn composite_plane_f32(engine: &Engine) -> Result<(u32, u32, Vec<f32>), Engi
             .filter_map(|n| n.pixels().map(|buf| (buf, enabled_masks_of(doc, n))))
             .collect();
         composite_plane_frame_masked(&layers, frame)
-    };
-    Ok((w, h, plane))
+    })
 }
 
 /// Encode ONE layer's pixels as a deterministic PNG (smartobject.convert's

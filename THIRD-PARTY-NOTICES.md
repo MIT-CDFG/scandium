@@ -4,7 +4,7 @@
 # Third-Party Notices
 
 GENERATED FILE — `tools/gen_notices.py`; do not edit by hand.
-Generated from `Cargo.lock` sha256 `3a7c868561db6894be6e454c2730b8a6ba8f29849ad3b52019ed190e919aa41e`, `deps/*.yaml`, and
+Generated from `Cargo.lock` sha256 `8c0e8ba4c2d9bcadb5dc4d1705c7f7a1605f9d3bd815b2f7e8686af2f40c074a`, `deps/*.yaml`, and
 vendor provenance records. License expressions are verbatim published
 crate metadata; license texts are read from the exact locked package
 versions and deduplicated by sha256.

@@ -224,15 +224,24 @@ QString DocumentController::windowTitle() const
     // logged — NOT justified by the arrow precedent, which rides catalog
     // VALUES. dirty = journal cursor moved since the last save/open
     // baseline, or a never-saved document.
+    // 1.0.3: no document - at launch and after File > Close - shows the
+    // product's name, as every titled window ends ("{doc} — Scandium"). It
+    // read "Appname", the D-43 placeholder (measured on v1.0.2 at first
+    // launch and after Close: O-WATCH #1539, O-ENGINE-B 10-20). A mark, not
+    // a message, like the catalog template's own "Scandium".
     if (!m_hasDocument)
-        return QStringLiteral("Appname");
+        return QStringLiteral("Scandium");
     // RC3 (operator WORD 36 (b)): {doc} names the saved document; "Untitled"
     // only until it has a path.
     const QString base = trArgs(m_catalog, QStringLiteral("ui.window.title"),
                                 {{QStringLiteral("doc"),
-                                  m_documentPath.isEmpty()
-                                      ? m_catalog->tr(QStringLiteral("app.window.untitled"))
-                                      : QFileInfo(m_documentPath).completeBaseName()}});
+                                  !m_documentPath.isEmpty()
+                                      ? QFileInfo(m_documentPath).completeBaseName()
+                                      // P-15: an opened image carries its
+                                      // file's name until it is saved.
+                                      : !m_openedName.isEmpty()
+                                          ? m_openedName
+                                          : m_catalog->tr(QStringLiteral("app.window.untitled"))}});
     const bool dirty = documentDirty();
     return dirty ? QStringLiteral("\u25CF ") + base : base;
 }
@@ -245,6 +254,7 @@ bool DocumentController::closeDocument()
     m_doc.close();
     m_hasDocument = false;
     m_savedCursor = -1; // no document, no saved baseline (see newDocument)
+    clearOpenBase();
     if (!m_documentPath.isEmpty()) {
         m_documentPath.clear();
         emit documentPathChanged();
@@ -269,6 +279,7 @@ bool DocumentController::closeDocument()
 
 bool DocumentController::newDocument(int width, int height, const QString &background)
 {
+    clearOpenBase(); // P-15: a new document has no opened base
     // Fresh pre-init handle (a doc handle accepts doc.new exactly once).
     const CallResult created = m_doc.create();
     if (!created.ok) {
@@ -377,10 +388,36 @@ void DocumentController::refreshWholeDocument()
         emit regionsDirty({QRect(0, 0, m_docWidth, m_docHeight)});
 }
 
+void DocumentController::markOpenBase(const QString &path)
+{
+    const CallResult r = m_doc.historyJson();
+    const QJsonArray entries = r.ok ? r.json.value(QLatin1String("entries")).toArray() : QJsonArray();
+    m_openBaseEntries = int(entries.size());
+    int position = 0;
+    for (const QJsonValue &ev : entries)
+        if (ev.toObject().value(QLatin1String("kind")).toString() != QLatin1String("history.snapshot"))
+            ++position;
+    m_openBasePosition = position;
+    m_openedName = QFileInfo(path).completeBaseName();
+    refreshHistory();
+    emit infoChanged();
+}
+
+void DocumentController::clearOpenBase()
+{
+    m_openBaseEntries = 0;
+    m_openBasePosition = 0;
+    m_openedName.clear();
+}
+
 void DocumentController::undo()
 {
     if (!m_doc.isOpen())
         return;
+    if (atOpenBase()) {
+        statusPending(QStringLiteral("error.history.nothing_to_undo"));
+        return;
+    }
     const CallResult r = m_doc.undo();
     if (r.ok) {
         const QString kind = r.json.value(QLatin1String("kind")).toString();
@@ -481,6 +518,11 @@ QVariantMap DocumentController::historyGoto(int position)
     // mint-queue gap (lane report). The † position form journals AS the
     // equivalent undo/redo run (appends nothing), so the panel refresh
     // below re-reads cursor truth, not a new row.
+    // P-15: never below an opened image's start.
+    if (m_openBaseEntries > 0 && position < m_openBasePosition) {
+        statusPending(QStringLiteral("error.history.nothing_to_undo"));
+        return QVariantMap{{QStringLiteral("ok"), false}};
+    }
     QVariantMap params;
     params.insert(QStringLiteral("position"), position);
     return applyCommand(QStringLiteral("history.goto"), {}, params, {});
@@ -868,7 +910,7 @@ QVariantMap DocumentController::commandAvailability() const
     m.insert(QStringLiteral("file.import"), row(doc && abiBlock12(), noDocId));
     m.insert(QStringLiteral("file.export"), row(doc && abiBlock12(), noDocId));
     // ---- Edit ----
-    m.insert(QStringLiteral("edit.undo"), row(m_canUndo));
+    m.insert(QStringLiteral("edit.undo"), row(canUndo())); // P-15: the open floor
     m.insert(QStringLiteral("edit.redo"), row(m_canRedo));
     // Wave F: the history.goto 14a row (census class F) — the
     // HistoryPanel rows' enabled truth. Document-gated: rows only exist
@@ -1701,7 +1743,11 @@ bool DocumentController::openImageAsDocument(const QString &pathOrUrl)
     }
     if (!newDocument(size.width(), size.height(), QStringLiteral("transparent")))
         return false;
-    return importImage(pathOrUrl);
+    if (!importImage(pathOrUrl))
+        return false;
+    // P-15: "New Document, Paste" builds the opened image; it is not history.
+    markOpenBase(path);
+    return true;
 }
 
 bool DocumentController::importImage(const QString &pathOrUrl)
@@ -2693,6 +2739,9 @@ void DocumentController::refreshHistory()
         const QString kind = eo.value(QLatin1String("kind")).toString();
         if (kind != QLatin1String("history.snapshot"))
             ++position;
+        // P-15: an opened image's construction steps are not rows.
+        if (eo.value(QLatin1String("index")).toInt() < m_openBaseEntries)
+            continue;
         row.insert(QStringLiteral("index"), eo.value(QLatin1String("index")).toInt());
         row.insert(QStringLiteral("kind"), kind);
         row.insert(QStringLiteral("active"), eo.value(QLatin1String("active")).toBool());
